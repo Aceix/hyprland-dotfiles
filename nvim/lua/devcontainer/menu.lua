@@ -539,11 +539,38 @@ local function sub(icon, name, key, items)
   return { name = icon .. "  " .. name .. "  ▸", keybind = key, items = items }
 end
 
--- A recent session: "● 󰒍  name · detail   status"; render() refreshes it
-local LABEL = 36
+-- The last `width` cells of a path, "…"-prefixed when cut, from a "/" where
+-- one fits: saved folders tend to share their start (/home/me/repos/…), so
+-- the end is what tells them apart
+local function path_tail(path, width)
+  local n = vim.fn.strchars(path)
+  if vim.fn.strdisplaywidth(path) <= width then
+    return path
+  end
+  if width <= 1 then
+    return width == 1 and "…" or ""
+  end
+  local tail = vim.fn.strcharpart(path, n - (width - 1))
+  local slash = tail:find("/", 2, true)
+  return "…" .. (slash and tail:sub(slash) or tail)
+end
+
+-- "name · detail" in exactly `width` cells, the detail cut from the left
+function M.row_label(name, detail, width)
+  local label
+  if detail == "" then
+    label = vim.fn.strcharpart(name, 0, width)
+  else
+    name = vim.fn.strcharpart(name, 0, math.floor(width / 2))
+    label = name .. " · " .. path_tail(detail, width - vim.fn.strdisplaywidth(name) - 3)
+  end
+  return label .. string.rep(" ", width - vim.fn.strdisplaywidth(label))
+end
+
+-- A recent session: "● 󰒍  name · …detail   status"; render() refreshes it
+local LABEL = 44
 local function session_item(s, i)
-  local label = vim.fn.strcharpart(s.name .. (s.detail ~= "" and (" · " .. s.detail) or ""), 0, LABEL)
-  label = label .. string.rep(" ", LABEL - vim.fn.strdisplaywidth(label))
+  local label = M.row_label(s.name, s.detail, LABEL)
   local open = row_action("o", s)
   local it = { rtxt = tostring(i), session = s, cmd = function() vim.schedule(open) end }
   function it.render()
