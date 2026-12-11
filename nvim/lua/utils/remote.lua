@@ -700,7 +700,8 @@ end
 --   <port>  the tunnel is back: attach to localhost:<port>
 --   "kept"  this Neovim is quitting and a detached tunnel takes over the
 --           port: attach to it on your own from now on
-function M.reattach(key, gen)
+-- now == 1 (c on the tab's screen): skip the wait before the next check.
+function M.reattach(key, gen, now)
   -- this Neovim is quitting and handed the tunnels off (see ask_on_quit)
   if M.kept then
     return "kept"
@@ -730,6 +731,12 @@ function M.reattach(key, gen)
   if r.needs_input and not running then
     return "input " .. r.needs_input
   end
+  -- Only while backing off between failed checks: during a relaunch
+  -- (r.delay is nil) a check now would start a second one alongside it.
+  if now == 1 and r.delay and not r.probing and not running then
+    log("check of %s brought forward from the tab", s.host)
+    r.next_try, r.manual = 0, true
+  end
   if running and s._rnvim_ready then
     s._rnvim_reattach = nil
     log("tab reattached to %s on port %s", s.host, tostring(s:get_local_neovim_server_port()))
@@ -752,11 +759,13 @@ function M.reattach(key, gen)
       r.probing = false
       log("probe %s: %s", s.host, reachable and "reachable, reconnecting" or "unreachable")
       if not reachable then
-        r.delay = math.min((r.delay or 2500) * 2, 60000)
+        -- a check you asked for doesn't lengthen the wait before the next one
+        r.delay = r.manual and r.delay or math.min((r.delay or 2500) * 2, 60000)
+        r.manual = nil
         r.next_try = vim.uv.now() + r.delay
         return
       end
-      r.delay = nil
+      r.delay, r.manual = nil, nil
       r.next_try = vim.uv.now() + 20000 -- the relaunch's own time to come up
       relaunch(s, ("Reconnect %s"):format(os.date "%H:%M:%S"))
     end)
@@ -817,7 +826,8 @@ end
 -- The client tab's command: attaches, and when the connection ends asks this
 -- Neovim (reattach) whether to wait for a new tunnel or close. While waiting
 -- it draws a status screen (spinner, time since the drop, attempt, what's
--- happening); q closes the tab. bash: `read -t` for the key polling.
+-- happening); c checks right away instead of waiting out the backoff, q
+-- closes the tab. bash: `read -t` for the key polling.
 local function client_script()
   local path = vim.fn.stdpath "cache" .. "/remote-nvim-client.sh"
   vim.fn.writefile({
@@ -825,7 +835,7 @@ local function client_script()
     'nv=$1 here=$2 port=$3 key=$4 gen=$5 host=$6 mark=$7',
     -- headless with no tty on stdin, or it starts a UI and its escape codes end up in $r
     "ask() { \"$nv\" --clean --headless --server \"$here\" --remote-expr "
-      .. "\"v:lua.require'utils.remote'.reattach('$key', $gen)\" </dev/null 2>/dev/null; }",
+      .. "\"v:lua.require'utils.remote'.reattach('$key', $gen, ${1:-0})\" </dev/null 2>/dev/null; }",
     "# The Neovim you connected from quit and kept this session ($mark exists while the",
     "# detached tunnel runs): wait up to 20s for the port to answer again. Kept tabs",
     "# don't ask that Neovim again; a later :RemoteStart there would answer for its own tabs.",
@@ -863,7 +873,7 @@ local function client_script()
     "  fi",
     '  l="Your session is still running on the host; nothing is lost."',
     '  at $(( top + 6 )) ${#l} "$D$l$R"',
-    '  l="q  close this tab"',
+    '  l="q  close this tab"; case "$what" in *"next check in"*) l="c  check now    $l" ;; esac',
     '  at $(( top + 8 )) ${#l} "$D$l$R"',
     "}",
     "while :; do",
@@ -885,9 +895,11 @@ local function client_script()
     '    if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then dt=0.2 n=10; else dt=1 n=2; fi',
     "    while [ $n -gt 0 ]; do",
     "      draw; tick=$((tick + 1)); n=$((n - 1))",
-    '      read -r -s -n 1 -t $dt k 2>/dev/null </dev/tty && [ "$k" = q ] && exit 0',
+    '      k=; read -r -s -n 1 -t $dt k 2>/dev/null </dev/tty',
+    '      case "$k" in q) exit 0 ;; c) break ;; esac',
     "    done",
-    "    r=$(ask) || exit 0",
+    '    now=0; [ "$k" = c ] && now=1',
+    "    r=$(ask $now) || exit 0",
     "  done",
     "  printf '%s[H%s[2J' \"$esc\" \"$esc\"",
     "done",
