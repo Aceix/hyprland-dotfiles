@@ -44,8 +44,16 @@ end
 return {
   "azratul/live-share.nvim",
   cmd = {
-    "LiveShareHostStart", "LiveShareJoin", "LiveShareStop", "LiveShareServer", "LiveShareOpen",
-    "LiveShareFollow", "LiveShareUnfollow", "LiveSharePeers", "LiveShareTerminal", "LiveShareWorkspace",
+    "LiveShareHostStart",
+    "LiveShareJoin",
+    "LiveShareStop",
+    "LiveShareServer",
+    "LiveShareOpen",
+    "LiveShareFollow",
+    "LiveShareUnfollow",
+    "LiveSharePeers",
+    "LiveShareTerminal",
+    "LiveShareWorkspace",
     "LiveShareDebugInfo",
   },
   init = function()

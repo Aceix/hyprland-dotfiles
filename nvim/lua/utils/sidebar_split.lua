@@ -6,6 +6,7 @@
 local M = {}
 
 local api = vim.api
+local Win = require "utils.win"
 
 -- The bottom view's filetype -> the view above it, its g: var, default share
 local splits = {
@@ -23,10 +24,8 @@ end
 -- in the side bar (the outline can be in its own pane instead)
 local function on_screen()
   local wins = {}
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if api.nvim_win_get_config(win).relative == "" then
-      wins[vim.bo[api.nvim_win_get_buf(win)].filetype] = win
-    end
+  for _, win in ipairs(Win.tab_wins()) do
+    wins[Win.ft(win)] = win
   end
   local res = {}
   for ft, split in pairs(splits) do
@@ -58,6 +57,9 @@ function M.setup()
   api.nvim_create_autocmd("WinResized", {
     group = group,
     callback = function()
+      if vim.t.maximized then -- utils/maximize.lua squeezing, not a drag
+        return
+      end
       for _, s in ipairs(on_screen()) do
         local h = api.nvim_win_get_height(s.bottom)
         local total = h + api.nvim_win_get_height(s.top)

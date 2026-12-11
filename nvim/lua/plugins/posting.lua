@@ -3,9 +3,9 @@ return {
 
   dependencies = { "akinsho/toggleterm.nvim" },
   config = function()
-    require("posting").setup({
+    require("posting").setup {
       border = "curved", -- valid options are "single" | "double" | "shadow" | "curved"
-    })
+    }
   end,
   keys = {
     {
@@ -17,4 +17,3 @@ return {
     },
   },
 }
-

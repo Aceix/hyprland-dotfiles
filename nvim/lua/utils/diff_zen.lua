@@ -18,9 +18,7 @@ local M = {}
 local state
 local building = false
 
-local function is_float(win)
-  return vim.api.nvim_win_get_config(win).relative ~= ""
-end
+local is_float = require("utils.win").is_float
 
 local function is_ours(win)
   return state ~= nil and (win == state.bg or state.panes[win] ~= nil)
@@ -42,17 +40,7 @@ local function prune(node)
   return #kids == 1 and kids[1] or { node[1], kids }
 end
 
-local function leaves(node, out)
-  out = out or {}
-  if node[1] == "leaf" then
-    table.insert(out, node[2])
-  else
-    for _, child in ipairs(node[2]) do
-      leaves(child, out)
-    end
-  end
-  return out
-end
+local leaves = require("utils.wintree").leaves
 
 -- How many panes sit side by side at most
 local function across(node)
@@ -68,14 +56,7 @@ end
 
 -- Screen extent of a subtree along one axis (true: columns)
 local function extent(node, horiz)
-  local lo, hi = math.huge, 0
-  for _, win in ipairs(leaves(node)) do
-    local pos = vim.api.nvim_win_get_position(win)
-    local start = horiz and pos[2] or pos[1]
-    local size = horiz and vim.api.nvim_win_get_width(win) or vim.api.nvim_win_get_height(win)
-    lo, hi = math.min(lo, start), math.max(hi, start + size)
-  end
-  return hi - lo
+  return require("utils.wintree").extent(node, horiz and 2 or 1)
 end
 
 -- Split rect between the subtree's panes in their original proportions. A
@@ -206,8 +187,7 @@ local function build(focus)
       })
     end)
     local winhl = vim.wo[win].winhighlight
-    vim.wo[float].winhighlight = (winhl ~= "" and winhl .. "," or "")
-      .. "NormalFloat:Normal,FloatBorder:WinSeparator"
+    vim.wo[float].winhighlight = (winhl ~= "" and winhl .. "," or "") .. "NormalFloat:Normal,FloatBorder:WinSeparator"
     vim.wo[float].winblend = 0
     vim.api.nvim_win_call(float, function()
       vim.fn.winrestview(view)
@@ -303,9 +283,25 @@ function M.open()
     end,
   })
   -- :diffoff doesn't trigger OptionSet, but DiffUpdated
-  vim.api.nvim_create_autocmd({ "BufWinEnter", "DiffUpdated" }, { group = group, callback = function() refresh() end })
-  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "diff", callback = function() refresh() end })
-  vim.api.nvim_create_autocmd("VimResized", { group = group, callback = function() refresh(true) end })
+  vim.api.nvim_create_autocmd({ "BufWinEnter", "DiffUpdated" }, {
+    group = group,
+    callback = function()
+      refresh()
+    end,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "diff",
+    callback = function()
+      refresh()
+    end,
+  })
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = group,
+    callback = function()
+      refresh(true)
+    end,
+  })
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
     callback = function(ev)
@@ -320,7 +316,12 @@ function M.open()
       end
     end,
   })
-  vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = function() M.close() end })
+  vim.api.nvim_create_autocmd("TabLeave", {
+    group = group,
+    callback = function()
+      M.close()
+    end,
+  })
 
   vim.keymap.set("n", "<Esc><Esc>", M.close, { desc = "Exit Zen Mode" })
 end

@@ -1,12 +1,38 @@
 require "nvchad.mappings"
 
--- NvChad's duplicates of <leader>fr / <leader>gc / <leader>gs (below)
-for _, lhs in ipairs { "<leader>fo", "<leader>cm", "<leader>gt" } do
-  vim.keymap.del("n", lhs)
+-- NvChad defaults this config doesn't keep: each one either repeats a key
+-- defined below or sits inside one of its groups (<leader>r Remote,
+-- <leader>d Debugger, <leader>w Windows, <leader>t Terminal). The same goes
+-- for the ones NvChad adds per LSP buffer, removed in configs/lspconfig.lua.
+-- pcall: a key NvChad itself drops one day must not stop this file.
+for _, key in ipairs {
+  { "n", "<leader>fo" }, -- <leader>fr
+  { "n", "<leader>cm" }, -- <leader>gc
+  { "n", "<leader>gt" }, -- <leader>gs
+  { { "n", "x" }, "<leader>fm" }, -- <leader>cf
+  { "n", "<leader>fw" }, -- <leader>fg
+  { "n", "<leader>th" }, -- <leader>ut
+  { "n", "<leader>pt" }, -- the terminal pane's tabs
+  { "n", "<leader>h" }, -- NvChad's own terminals: utils/term.lua is the terminal here
+  { "n", "<leader>v" },
+  { { "n", "t" }, "<A-h>" },
+  { { "n", "t" }, "<A-v>" },
+  { { "n", "t" }, "<A-i>" },
+  { "n", "<leader>rn" }, -- relative numbers are always on (autocmds.lua)
+  { "n", "<leader>ds" }, -- <leader>cdl
+  { { "n", "v" }, "<leader>/" }, -- gcc / gc
+  { "n", "<leader>wk" }, -- <leader>wK shows every key
+} do
+  pcall(vim.keymap.del, key[1], key[2])
 end
 
 local map = vim.keymap.set
 local call = require "utils.call"
+
+-- NvChad's Explorer keys, through the side bar like <C-b> (utils/git_sidebar.lua),
+-- so Explorer and Source Control keep sharing their one slot
+map("n", "<C-n>", call("utils.git_sidebar", "toggle"), { desc = "Toggle Sidebar" })
+map("n", "<leader>e", call("utils.git_sidebar", "show", "explorer"), { desc = "Show Explorer" })
 
 -- Tab / Shift+Tab as in VS Code: they indent / outdent a selection (and the
 -- current line while typing, see plugins/blink.lua) and never switch tabs;
@@ -58,11 +84,11 @@ map("i", "<C-S-Right>", "<Esc>lve", { desc = "Select word right" })
 for key, open in pairs { ["<CR>"] = "o", ["<S-CR>"] = "O" } do
   map("n", key, function()
     return vim.bo.buftype == "" and vim.bo.modifiable and open or key
-  end, { expr = true })
+  end, { expr = true, desc = open == "o" and "New line below" or "New line above" })
 end
 
 map("n", ";", ":", { desc = "CMD enter command mode" })
-map("i", "jk", "<ESC>")
+map("i", "jk", "<ESC>", { desc = "Leave insert mode" })
 
 -- Bottom terminal pane with tabbed shells, see lua/utils/term.lua
 local function term(fn, ...)
@@ -76,44 +102,9 @@ map({ "n", "t" }, "<C-A-`>", term "toggle_height", { desc = "Maximize Bottom Pan
 
 map("n", "<leader>ut", call("nvchad.themes", "open"), { desc = "Change Theme" })
 
--- Switch between projects (project.nvim + telescope)
-map("n", "<C-o>", call("utils.project_picker", "switch_project"), { desc = "Switch Project" })
-
--- AI (CodeCompanion)
-map({ "n", "v" }, "<leader>aa", function()
-  vim.cmd "CodeCompanionChat Toggle"
-  vim.cmd "startinsert"
-end, { desc = "AI Chat Toggle & Enter Insert Mode" })
-map({ "n", "v" }, "<leader>ac", "<cmd>CodeCompanionActions<cr>", { desc = "AI Actions Menu" })
-map({ "n", "v" }, "<leader>ai", "<cmd>CodeCompanion<cr>", { desc = "AI Inline Prompt" })
-map("n", "<leader>ah", "<cmd>CodeCompanionHistory<cr>", { desc = "AI Browse Saved Chat History" })
-map("n", "<leader>aS", "<cmd>CodeCompanionSummaries<cr>", { desc = "AI Browse Chat Summaries" })
-
--- A chat driven by an external coding agent over ACP, which brings its own
--- tools, permissions and login (Claude: CLAUDE_CODE_OAUTH_TOKEN, from
--- `claude setup-token`). Only the agents installed here are offered.
-map("n", "<leader>aA", function()
-  local agents = vim.tbl_filter(function(agent)
-    return vim.fn.executable(agent.bin) == 1
-  end, {
-    { name = "Claude Code", adapter = "claude_code", bin = "claude-agent-acp" },
-    { name = "Codex", adapter = "codex", bin = "codex-acp" },
-    { name = "Gemini CLI", adapter = "gemini_cli", bin = "gemini" },
-  })
-  if #agents == 0 then
-    return vim.notify("No ACP agent installed: claude-agent-acp, codex-acp or gemini", vim.log.levels.WARN)
-  end
-  vim.ui.select(agents, {
-    prompt = "Agent",
-    format_item = function(agent)
-      return agent.name
-    end,
-  }, function(agent)
-    if agent then
-      vim.cmd("CodeCompanionChat adapter=" .. agent.adapter)
-    end
-  end)
-end, { desc = "AI Agent Chat (ACP)" })
+-- Switch between recent projects (utils/project_picker.lua). (<C-o> is Vim's
+-- "jump back" again.)
+map("n", "<leader>fp", call("utils.project_picker", "switch_project"), { desc = "Switch Project" })
 
 -- Copilot ghost text: other suggestions for the same spot (<Tab> accepts)
 map("i", "<A-]>", function()
@@ -137,8 +128,12 @@ local function buf_cycle(dir)
     buf_mru.cycle(dir)
   end
 end
-map({ "n", "t", "i", "v" }, "<C-Tab>", function() buf_cycle(1) end, { desc = "Next buffer / terminal tab" })
-map({ "n", "t", "i", "v" }, "<C-S-Tab>", function() buf_cycle(-1) end, { desc = "Prev buffer / terminal tab" })
+map({ "n", "t", "i", "v" }, "<C-Tab>", function()
+  buf_cycle(1)
+end, { desc = "Next buffer / terminal tab" })
+map({ "n", "t", "i", "v" }, "<C-S-Tab>", function()
+  buf_cycle(-1)
+end, { desc = "Prev buffer / terminal tab" })
 
 -- tabufline switches the *current* window's buffer, so clicking a tab (or
 -- <C-1..9>, next/prev) from the terminal pane or a panel (nvim-tree, outline,
@@ -206,7 +201,8 @@ map("i", "<A-Down>", "<Esc><cmd>m .+1<CR>==gi", { desc = "Swap line down" })
 map("n", "<leader>gs", "<cmd> Telescope git_status <CR>", { desc = "Git status" })
 
 map("n", "<leader>gh", "<cmd> Gitsigns stage_hunk <CR>", { desc = "Stage current hunk" })
-map("n", "<leader>gu", "<cmd> Gitsigns undo_stage_hunk <CR>", { desc = "Undo stage hunk" })
+-- (gitsigns' stage_hunk on a staged hunk unstages it; undo_stage_hunk is deprecated)
+map("n", "<leader>gu", "<cmd>Gitsigns stage_hunk<CR>", { desc = "Unstage hunk (cursor on a staged hunk)" })
 map("n", "<leader>gr", "<cmd> Gitsigns reset_hunk <CR>", { desc = "Reset current hunk" })
 map("n", "<leader>gp", "<cmd> Gitsigns preview_hunk <CR>", { desc = "Preview hunk float" })
 
@@ -245,8 +241,6 @@ map("v", "<leader>gr", function()
   require("gitsigns").reset_hunk { vim.fn.line ".", vim.fn.line "v" }
 end, { desc = "Reset highlighted lines" })
 
-map("n", "<leader>tw", "<cmd>set wrap!<CR>", { desc = "Toggle word wrap" })
-
 -- Terminal pane (keyboard fallbacks for <C-`> / <C-S-`>, which need a terminal
 -- emulator that speaks the kitty keyboard protocol to distinguish the two)
 map("n", "<leader>tt", term "toggle", { desc = "Terminal Toggle Pane" })
@@ -270,13 +264,11 @@ end
 map({ "n", "v" }, "<leader>ca", code_action, { desc = "Code Action" })
 map("n", "<leader>cr", rename, { expr = true, desc = "Rename Symbol" })
 map("n", "<leader>cl", vim.lsp.codelens.run, { desc = "Run Code Lens" })
-map({ "n", "v" }, "<leader>cf", function()
-  require("conform").format { lsp_fallback = true }
-end, { desc = "Format Code" })
+map({ "n", "v" }, "<leader>cf", call("conform", "format", { lsp_format = "fallback" }), { desc = "Format Code" })
 
 -- Symbols (<leader>co / <leader>cO, the outline, are in plugins/outline.lua)
 map("n", "<leader>cs", "<cmd>Telescope lsp_document_symbols<cr>", { desc = "Document Symbols" })
-map("n", "<leader>cS", "<cmd>Telescope lsp_workspace_symbols<cr>", { desc = "Workspace Symbols" })
+map("n", "<leader>cS", "<cmd>Telescope lsp_dynamic_workspace_symbols<cr>", { desc = "Workspace Symbols" })
 
 -- Navigation, Definitions & References
 map("n", "<leader>cp", "<cmd>Telescope lsp_definitions<cr>", { desc = "Go to Definition" })
@@ -310,32 +302,6 @@ map("n", "K", call("utils.float_focus", "hover"), { desc = "Hover Documentation"
 map("n", "<leader>ck", vim.lsp.buf.signature_help, { desc = "Signature Help" })
 map("n", "<leader>ce", diagnostic_float, { desc = "Line Diagnostics Float" })
 map("n", "<leader>cq", vim.diagnostic.setqflist, { desc = "Diagnostics Quickfix List" })
-
--- Register WhichKey group labels
-local wk_ok, wk = pcall(require, "which-key")
-if wk_ok then
-  wk.add {
-    { "<leader>c", group = "Code / LSP" },
-    { "<leader>cd", group = "Diagnostics / Trouble" },
-    { "<leader>cT", group = "Test (Neotest)" },
-    { "<leader>cj", group = "Language (Java / Rust)" },
-    { "<leader>f", group = "Find / Telescope" },
-    { "<leader>s", group = "Search & Replace" },
-    { "<leader>d", group = "Debugger" },
-    { "<leader>u", group = "UI Toggles" },
-    { "<leader>uB", group = "Bottom Panel Tabs" },
-    { "<leader>t", group = "Terminal / Toggles" },
-    { "<leader>T", group = "Tools" },
-    { "<leader>g", group = "Git" },
-    { "<leader>a", group = "AI Assistant" },
-    { "<leader>r", group = "Remote (SSH / Devcontainer)" },
-    { "<leader>cx", group = "Refactor" },
-    { "<leader>o", group = "Tasks" },
-    { "<leader>al", group = "Claude Code" },
-    { "<leader>N", group = "Notebook (Jupyter)" },
-    { "gs", group = "Surround" },
-  }
-end
 
 -- File & Navigation Pickers (<leader>f)
 map("n", "<leader>ff", "<cmd>Telescope find_files<cr>", { desc = "Find Files" })
@@ -398,7 +364,6 @@ vim.api.nvim_create_autocmd("FileType", {
 
 -- UI Layout & Toggles (<leader>u)
 map("n", "<leader>uW", "<cmd>Twilight<cr>", { desc = "Toggle Twilight Dimming" })
-map("n", "<leader>ub", call("utils.block_outline", "toggle"), { desc = "Toggle Block Outline" })
 
 -- Bottom panel tabs (<leader>uB): each list, opened (with a tab) if it has
 -- none yet, and the terminal (utils/term.lua)

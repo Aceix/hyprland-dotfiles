@@ -31,62 +31,56 @@ local function stbufnr()
   return vim.api.nvim_win_get_buf(vim.g.statusline_winid or 0)
 end
 
--- vim.fs.root walks up the filesystem, so the answer is memoised per buffer.
--- "" is the cached "no repo here" answer; nil means not looked up yet.
-local function git_root(bufnr)
-  local cached = vim.b[bufnr].stl_git_root
-  if cached then
-    return cached ~= "" and cached or nil
-  end
+local git = require "utils.git"
+local git_root = git.buf_root
 
-  local root = vim.api.nvim_buf_get_name(bufnr) ~= "" and vim.fs.root(bufnr, ".git") or nil
-  vim.b[bufnr].stl_git_root = root or ""
-  return root
-end
+-- Ahead/behind of the upstream branch, per repo root. Whoever knows the
+-- counts just changed (a fetch, a commit, a push) `force`s it; everything else
+-- (entering a buffer, focus coming back) asks at most once per THROTTLE_MS.
+local THROTTLE_MS = 30000
+local upstream_at = {}
 
-local function refresh_upstream(root)
+local function refresh_upstream(root, force)
   if not root or upstream_pending[root] then
     return
   end
-
+  local now = vim.uv.now()
+  if not force and upstream_at[root] and now - upstream_at[root] < THROTTLE_MS then
+    return
+  end
+  upstream_at[root] = now
   upstream_pending[root] = true
 
-  vim.system(
-    { "git", "rev-list", "--left-right", "--count", "@{u}...HEAD" },
-    { cwd = root, text = true },
-    function(out)
-      upstream_pending[root] = nil
+  git.run({ "rev-list", "--left-right", "--count", "@{u}...HEAD" }, { cwd = root, timeout = 10000 }, function(out)
+    upstream_pending[root] = nil
 
-      -- A non-zero exit just means there's no upstream configured.
-      local behind, ahead = "0", "0"
-      if out.code == 0 then
-        behind, ahead = (out.stdout or ""):match "(%d+)%s+(%d+)"
-      end
-
-      local str = ""
-      if ahead and ahead ~= "0" then
-        str = str .. " ↑" .. ahead
-      end
-      if behind and behind ~= "0" then
-        str = str .. " ↓" .. behind
-      end
-
-      if upstream[root] ~= str then
-        upstream[root] = str
-        vim.schedule(function()
-          vim.cmd.redrawstatus()
-        end)
-      end
+    -- A non-zero exit just means there's no upstream configured.
+    local behind, ahead = "0", "0"
+    if out.code == 0 then
+      behind, ahead = (out.stdout or ""):match "(%d+)%s+(%d+)"
     end
-  )
+
+    local str = ""
+    if ahead and ahead ~= "0" then
+      str = str .. " ↑" .. ahead
+    end
+    if behind and behind ~= "0" then
+      str = str .. " ↓" .. behind
+    end
+
+    if upstream[root] ~= str then
+      upstream[root] = str
+      vim.cmd.redrawstatus()
+    end
+  end)
 end
 
-M.refresh_upstream = function(bufnr)
-  refresh_upstream(git_root(bufnr or vim.api.nvim_get_current_buf()))
+--- `bufnr`: whose repo (default: the current buffer's, else the cwd's).
+--- `force`: skip the throttle, for callers that just changed the counts.
+M.refresh_upstream = function(bufnr, force)
+  local root = git_root(bufnr or vim.api.nvim_get_current_buf()) or git.dir_root()
+  refresh_upstream(root, force)
 end
-
--- Shared with utils/git_sidebar.lua and utils/git_panel.lua
-M.git_root = git_root
 
 M.file = function()
   local bufnr = stbufnr()
@@ -222,15 +216,16 @@ end
 
 -- VS Code's remote indicator: where this nvim runs when it's a remote-nvim
 -- server; locally, a hint when the folder can be reopened in a container
--- (<leader>rD). Both are cached, so cheap on every redraw; utils.remote and
--- devcontainer.project have no requires of their own at load.
+-- (<leader>rD). Both are cached, so cheap on every redraw; remote (its init.lua)
+-- and devcontainer.project have no requires of their own at load.
 M.remote = function()
-  local remote = require "utils.remote"
+  local remote = require "remote"
   local label = remote.label()
   if label ~= "" then
     return "%#St_Remote# 󰒍 " .. label .. " "
   end
-  return not remote.is_remote and require("devcontainer.project").root() and "%#St_RemoteHint# 󰡨 Dev Container " or ""
+  return not remote.is_remote and require("devcontainer.project").root() and "%#St_RemoteHint# 󰡨 Dev Container "
+    or ""
 end
 
 M.recording = function()
@@ -249,7 +244,8 @@ M.search = function()
 
   -- The timeout matters: searchcount runs on every redraw and will happily
   -- scan a huge buffer without one.
-  local ok, res = pcall(vim.fn.searchcount, { maxcount = 999, timeout = 250 })
+  -- (30ms: past that the count shows as "?" rather than stalling the redraw)
+  local ok, res = pcall(vim.fn.searchcount, { maxcount = 999, timeout = 30 })
   if not ok or not res.total or res.total == 0 then
     return ""
   end

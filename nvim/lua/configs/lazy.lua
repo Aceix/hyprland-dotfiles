@@ -1,21 +1,17 @@
--- Plugins that only make sense on this machine (GUI image protocol, local AI
--- tooling, SDKs, gh-authenticated tools, remote-nvim itself). They're switched
--- off when this config runs as a remote-nvim server; see utils/remote.lua.
+-- Plugins that only make sense on this machine (GUI image protocol, Copilot
+-- suggestions, SDKs, remote-nvim itself). They're switched
+-- off when this config runs as a remote-nvim server; see remote/init.lua.
 -- nvim-jdtls runs on remotes too: it only needs Java and Mason's jdtls there.
 local local_only = {
   ["remote-nvim.nvim"] = true,
   ["image.nvim"] = true,
-  ["mcphub.nvim"] = true,
-  ["opencode.nvim"] = true,
   ["live-share.nvim"] = true,
   ["flutter-tools.nvim"] = true,
   ["posting.nvim"] = true,
-  ["atlas.nvim"] = true,
   ["sidekick.nvim"] = true,
-  ["claudecode.nvim"] = true,
   ["molten-nvim"] = true,
 }
-local is_remote = require("utils.remote").is_remote
+local is_remote = require("remote").is_remote
 
 return {
   defaults = {

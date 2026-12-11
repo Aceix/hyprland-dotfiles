@@ -1,34 +1,42 @@
 -- VS Code's git.autofetch: fetch the current repo in the background every few
 -- minutes so the statusline's ↑/↓ counts and the sidebar stay current.
 -- Switched on/off by settings.git_autofetch. Fires `User GitAutoFetch` after
--- every successful fetch.
+-- every successful fetch. Skipped while Neovim isn't the focused window.
 
 local M = {}
 
 local INTERVAL_MS = 180 * 1000
+local TIMEOUT_MS = 60 * 1000
 
+local notify = require "utils.notify" "Git"
 local timer
 local running = {}
+local focused = true
 
-local function fetch()
+--- `manual`: asked for by the user (<leader>gF), so say what happened
+local function fetch(manual)
   local root = require("utils.git_sidebar").root()
-  if not root or running[root] then
-    return
+  if not root then
+    return manual and notify("Not inside a git repository", vim.log.levels.WARN)
+  end
+  if running[root] then
+    return manual and notify "Already fetching…"
   end
 
   running[root] = true
-  vim.system(
-    { "git", "fetch", "--all", "--prune", "--quiet", "--no-write-fetch-head" },
-    -- A missing credential must fail, not wait on a prompt nobody can see
-    -- (ssh can't prompt either: vim.system gives it no tty)
-    { cwd = root, text = true, env = { GIT_TERMINAL_PROMPT = "0" } },
+  require("utils.git").run(
+    { "fetch", "--all", "--prune", "--quiet", "--no-write-fetch-head" },
+    { cwd = root, timeout = TIMEOUT_MS },
     function(out)
       running[root] = nil
       if out.code == 0 then
-        vim.schedule(function()
-          require("configs.statusline").refresh_upstream()
-          vim.api.nvim_exec_autocmds("User", { pattern = "GitAutoFetch", modeline = false })
-        end)
+        require("configs.statusline").refresh_upstream(nil, true)
+        vim.api.nvim_exec_autocmds("User", { pattern = "GitAutoFetch", modeline = false })
+        if manual then
+          notify "Fetched"
+        end
+      elseif manual then
+        notify("Fetch failed:\n" .. require("utils.proc").error_text(out), vim.log.levels.ERROR)
       end
     end
   )
@@ -38,11 +46,28 @@ function M.start()
   if timer then
     return
   end
+  local group = vim.api.nvim_create_augroup("GitAutoFetch", { clear = true })
+  vim.api.nvim_create_autocmd({ "FocusGained", "FocusLost" }, {
+    group = group,
+    callback = function(ev)
+      focused = ev.event == "FocusGained"
+    end,
+  })
   timer = vim.uv.new_timer()
   -- First run shortly after startup, off the startup path
-  timer:start(10 * 1000, INTERVAL_MS, vim.schedule_wrap(fetch))
+  timer:start(
+    10 * 1000,
+    INTERVAL_MS,
+    vim.schedule_wrap(function()
+      if focused then
+        fetch()
+      end
+    end)
+  )
 end
 
-M.fetch = fetch
+function M.fetch()
+  fetch(true)
+end
 
 return M

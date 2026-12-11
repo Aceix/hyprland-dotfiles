@@ -85,26 +85,52 @@ local function set_hovered(win)
   end
 end
 
---- First line with its syntax highlighting, then "… N lines"
-function M.foldtext()
-  local lnum = vim.v.foldstart
+-- buf -> { tick, [lnum] = chunks }: the highlighted first line of each fold,
+-- kept until the buffer changes. Working it out asks treesitter about every
+-- byte of the line, too much to redo for every closed fold on every redraw.
+local heads = {}
+
+local function fold_head(buf, lnum)
+  local tick = vim.api.nvim_buf_get_changedtick(buf)
+  local cached = heads[buf]
+  if not cached or cached.tick ~= tick then
+    cached = { tick = tick }
+    heads[buf] = cached
+  end
+  if cached[lnum] then
+    return cached[lnum]
+  end
+
   local line = vim.fn.getline(lnum)
-  local chunks, text, hl = {}, "", nil
-  local ok = pcall(vim.treesitter.get_parser, 0)
+  local chunks, text, hl, highlighted = {}, "", nil, false
+  local has_parser, parser = pcall(vim.treesitter.get_parser, buf)
+  local ok = has_parser and parser ~= nil
   for col = 1, #line do
-    local caps = ok and vim.treesitter.get_captures_at_pos(0, lnum - 1, col - 1) or {}
+    local caps = ok and vim.treesitter.get_captures_at_pos(buf, lnum - 1, col - 1) or {}
     local cap = caps[#caps]
     local new = cap and ("@" .. cap.capture .. "." .. cap.lang) or nil
     if new ~= hl then
       table.insert(chunks, { text, hl })
       text, hl = "", new
     end
+    highlighted = highlighted or new ~= nil
     text = text .. line:sub(col, col)
   end
   table.insert(chunks, { text, hl })
   for _, chunk in ipairs(chunks) do
-    chunk[1] = chunk[1]:gsub("\t", string.rep(" ", vim.bo.tabstop))
+    chunk[1] = chunk[1]:gsub("\t", string.rep(" ", vim.bo[buf].tabstop))
   end
+  -- (no colours yet usually means the parser hasn't run: ask again next time)
+  if highlighted or not ok then
+    cached[lnum] = chunks
+  end
+  return chunks
+end
+
+--- First line with its syntax highlighting, then "… N lines"
+function M.foldtext()
+  local lnum = vim.v.foldstart
+  local chunks = vim.list_slice(fold_head(vim.api.nvim_get_current_buf(), lnum))
   table.insert(chunks, { ("  … %d lines"):format(vim.v.foldend - lnum + 1), "Comment" })
   return chunks
 end
@@ -131,10 +157,17 @@ function M.setup()
       set_hovered(win)
     end)
   end, vim.api.nvim_create_namespace "fold_gutter")
+  local group = vim.api.nvim_create_augroup("FoldGutter", { clear = true })
   vim.api.nvim_create_autocmd("FocusLost", {
-    group = vim.api.nvim_create_augroup("FoldGutter", { clear = true }),
+    group = group,
     callback = function()
       set_hovered(nil)
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    callback = function(ev)
+      heads[ev.buf] = nil
     end,
   })
 end

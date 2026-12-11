@@ -144,7 +144,9 @@ M.config = function(_, opts)
       api.tree.find_file { buf = buf }
     end
   end
+  local group = vim.api.nvim_create_augroup("NvimTreeConfig", { clear = true })
   vim.api.nvim_create_autocmd("BufEnter", {
+    group = group,
     callback = function(ev)
       reveal(ev.buf)
     end,
@@ -172,7 +174,7 @@ M.config = function(_, opts)
     vim.api.nvim_set_hl(0, "NvimTreeGitRenamedIcon", { fg = "#89DDFF" }) -- sky blue: renamed
   end
   set_git_hl()
-  vim.api.nvim_create_autocmd("User", { pattern = "NvThemeReload", callback = set_git_hl })
+  vim.api.nvim_create_autocmd("User", { group = group, pattern = "NvThemeReload", callback = set_git_hl })
 end
 
 return M

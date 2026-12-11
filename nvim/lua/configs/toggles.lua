@@ -1,11 +1,22 @@
--- The <leader>u on/off switches: { key, name, get, set, persist, default },
--- see utils/toggle.lua. `get` and a persisted `set` run at startup and every
--- time <leader>u opens, so neither may require() a lazy-loaded plugin.
+-- The <leader>u on/off switches, see utils/toggle.lua. Two kinds of row:
+--   toggle.flag(key, name, var, default, on_change?)  a remembered vim.g flag
+--   { key, name, get, set, persist?, default? }       anything else
+-- `get`, and a remembered row's `set` / `on_change`, run at startup and every
+-- time <leader>u opens, so none may require() a lazy-loaded plugin.
 local toggle = require "utils.toggle"
 
 -- A loaded plugin's module, or nil: never loads it
 local function loaded(mod)
   return package.loaded[mod]
+end
+
+-- Calls `fn(buf)` for every loaded buffer
+local function each_buffer(fn)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      fn(buf)
+    end
+  end
 end
 
 return {
@@ -32,49 +43,29 @@ return {
   },
 
   -- Formatting is manual (<leader>cf); this formats on every save instead
-  {
-    "F",
-    "Format on Save",
-    persist = true,
-    default = false,
-    get = function()
-      return vim.g.format_on_save == true
-    end,
-    set = function(on)
-      vim.g.format_on_save = on
-      local group = vim.api.nvim_create_augroup("FormatOnSave", { clear = true })
-      if on then
-        vim.api.nvim_create_autocmd("BufWritePre", {
-          group = group,
-          callback = function(ev)
-            if not vim.b[ev.buf].bigfile then
-              require("conform").format { bufnr = ev.buf, lsp_format = "fallback", timeout_ms = 1500 }
-            end
-          end,
-        })
-      end
-    end,
-  },
+  toggle.flag("F", "Format on Save", "format_on_save", false, function(on)
+    local group = vim.api.nvim_create_augroup("FormatOnSave", { clear = true })
+    if on then
+      vim.api.nvim_create_autocmd("BufWritePre", {
+        group = group,
+        callback = function(ev)
+          if not vim.b[ev.buf].bigfile then
+            require("conform").format { bufnr = ev.buf, lsp_format = "fallback", timeout_ms = 1500 }
+          end
+        end,
+      })
+    end
+  end),
 
   -- Error Lens-style messages (plugins/tiny-inline-diagnostic.lua); off =
   -- NvChad's plain virtual text
-  {
-    "d",
-    "Inline Diagnostics",
-    persist = true,
-    default = true,
-    get = function()
-      return vim.g.inline_diagnostics ~= false
-    end,
-    set = function(on)
-      vim.g.inline_diagnostics = on
-      vim.diagnostic.config { virtual_text = not on and { prefix = "" } or false }
-      local diag = loaded "tiny-inline-diagnostic"
-      if diag then
-        diag[on and "enable" or "disable"]()
-      end
-    end,
-  },
+  toggle.flag("d", "Inline Diagnostics", "inline_diagnostics", true, function(on)
+    vim.diagnostic.config { virtual_text = not on and { prefix = "" } or false }
+    local diag = loaded "tiny-inline-diagnostic"
+    if diag then
+      diag[on and "enable" or "disable"]()
+    end
+  end),
 
   -- Reference counts, "run test", ... above declarations; <leader>cl runs one
   {
@@ -90,79 +81,41 @@ return {
     end,
   },
 
-  -- Copilot (plugins/sidekick.lua, configs/lspconfig.lua)
-  {
-    "N",
-    "Next Edit Suggestions",
-    persist = true,
-    default = true,
-    get = function()
-      return vim.g.sidekick_nes ~= false
-    end,
-    set = function(on)
-      vim.g.sidekick_nes = on -- sidekick reads it before every request
-      local nes = loaded "sidekick.nes"
-      if nes and not on then
-        nes.clear()
-      end
-    end,
-  },
-  {
-    "g",
-    "Ghost Text (inline completion)",
-    persist = true,
-    default = true,
-    get = function()
-      return vim.g.ghost_text ~= false
-    end,
-    set = function(on)
-      vim.g.ghost_text = on -- read on LspAttach
-      vim.lsp.inline_completion.enable(on)
-    end,
-  },
+  -- Copilot (plugins/sidekick.lua, configs/lspconfig.lua). sidekick reads its
+  -- flag before every request; the ghost text one is read on LspAttach.
+  toggle.flag("N", "Next Edit Suggestions", "sidekick_nes", true, function(on)
+    local nes = loaded "sidekick.nes"
+    if nes and not on then
+      nes.clear()
+    end
+  end),
+  toggle.flag("g", "Ghost Text (inline completion)", "ghost_text", true, function(on)
+    vim.lsp.inline_completion.enable(on)
+  end),
 
-  -- Visual aids
-  {
-    "r",
-    "Rainbow Brackets",
-    persist = true,
-    default = true,
-    get = function()
-      return vim.g.rainbow_brackets ~= false
-    end,
-    set = function(on)
-      vim.g.rainbow_brackets = on -- new buffers (plugins/rainbow-delimiters.lua)
-      local rainbow = loaded "rainbow-delimiters"
-      if rainbow then
-        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-          if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" then
-            rainbow[on and "enable" or "disable"](buf)
-          end
+  -- Visual aids. The flags are for new buffers (plugins/rainbow-delimiters.lua,
+  -- plugins/csvview.lua); on_change catches up the open ones.
+  toggle.flag("r", "Rainbow Brackets", "rainbow_brackets", true, function(on)
+    local rainbow = loaded "rainbow-delimiters"
+    if rainbow then
+      each_buffer(function(buf)
+        if vim.bo[buf].buftype == "" then
+          rainbow[on and "enable" or "disable"](buf)
         end
-      end
-    end,
-  },
-  {
-    "v",
-    "CSV Table View",
-    persist = true,
-    default = true,
-    get = function()
-      return vim.g.csv_view ~= false
-    end,
-    set = function(on)
-      vim.g.csv_view = on -- new buffers (plugins/csvview.lua)
-      local csvview = loaded "csvview"
-      if csvview then
-        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-          local ft = vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype
-          if (ft == "csv" or ft == "tsv") and csvview.is_enabled(buf) ~= on then
-            csvview[on and "enable" or "disable"](buf)
-          end
+      end)
+    end
+  end),
+  toggle.flag("v", "CSV Table View", "csv_view", true, function(on)
+    local csvview = loaded "csvview"
+    if csvview then
+      each_buffer(function(buf)
+        local ft = vim.bo[buf].filetype
+        if (ft == "csv" or ft == "tsv") and csvview.is_enabled(buf) ~= on then
+          csvview[on and "enable" or "disable"](buf)
         end
-      end
-    end,
-  },
+      end)
+    end
+  end),
   -- Color swatches next to CSS / Tailwind colors (the language server's)
   {
     "C",
@@ -176,29 +129,34 @@ return {
       vim.lsp.document_color.enable(on)
     end,
   },
-  -- Loads hardtime.nvim the first time it's switched on, and from then on at
-  -- startup while it stays on
+  -- The current block drawn as an outline (╭─ │ ╰─>) rather than a plain
+  -- guide line (plugins/snacks.lua); for this session
   {
-    "H",
-    "Habit Hints (hardtime)",
-    persist = true,
-    default = false,
+    "b",
+    "Block Outline",
     get = function()
-      return vim.g.hardtime == true
+      return Snacks.config.indent.chunk.enabled
     end,
     set = function(on)
-      vim.g.hardtime = on
-      local hardtime = loaded "hardtime"
-      if hardtime then
-        hardtime[on and "enable" or "disable"]()
-      elseif on then
-        -- Loading it is enough: its setup (deferred by the plugin) enables it
-        -- from opts.enabled. Enabling now would map keys with its defaults,
-        -- arrows disabled, before our options are merged in.
-        require "hardtime"
-      end
+      Snacks.config.indent.chunk.enabled = on
+      -- snacks.indent reads its config when enabled
+      Snacks.indent.disable()
+      Snacks.indent.enable()
     end,
   },
+  -- Loads hardtime.nvim the first time it's switched on, and from then on at
+  -- startup while it stays on
+  toggle.flag("H", "Habit Hints (hardtime)", "hardtime", false, function(on)
+    local hardtime = loaded "hardtime"
+    if hardtime then
+      hardtime[on and "enable" or "disable"]()
+    elseif on then
+      -- Loading it is enough: its setup (deferred by the plugin) enables it
+      -- from opts.enabled. Enabling now would map keys with its defaults,
+      -- arrows disabled, before our options are merged in.
+      require "hardtime"
+    end
+  end),
 
   -- Spelling hints in code, comments and strings (typos-lsp); off by default
   {
@@ -218,23 +176,13 @@ return {
   -- Off by default; while on, every file buffer opens it (autocmds.lua).
   -- Switching on re-runs that autocmd for the current buffer, so the map only
   -- opens (and mini.map only loads) over a real file
-  {
-    "M",
-    "Minimap",
-    persist = true,
-    default = false,
-    get = function()
-      return vim.g.minimap_auto_open == true
-    end,
-    set = function(on)
-      vim.g.minimap_auto_open = on
-      if on then
-        pcall(vim.api.nvim_exec_autocmds, "BufEnter", { group = "MiniMapAutoOpen", buffer = 0 })
-      elseif loaded "mini.map" then
-        require("mini.map").close()
-      end
-    end,
-  },
+  toggle.flag("M", "Minimap", "minimap_auto_open", false, function(on)
+    if on then
+      pcall(vim.api.nvim_exec_autocmds, "BufEnter", { group = "MiniMapAutoOpen", buffer = 0 })
+    elseif loaded "mini.map" then
+      require("mini.map").close()
+    end
+  end),
 
   {
     "c",

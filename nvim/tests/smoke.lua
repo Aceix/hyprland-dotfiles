@@ -37,28 +37,25 @@ local startup = {
   "fidget.nvim",
   "flash.nvim",
   "lazy.nvim",
-  "mason-nvim-dap.nvim",
   "mason-tool-installer.nvim",
   "mason.nvim",
   "nvim-treesitter",
   "nvim-web-devicons",
-  "outline.nvim",
   "persistence.nvim",
-  "plenary.nvim",
-  "projectmgr.nvim",
   "snacks.nvim",
-  "telescope.nvim",
   "ts-comments.nvim",
   "ui",
-  "which-key.nvim",
 }
 
 -- Never before a matching file, key or command
 local on_demand = {
   "arrow.nvim",
+  "mason-nvim-dap.nvim",
+  "nvim-dap-ui",
+  "outline.nvim",
+  "telescope.nvim",
+  "which-key.nvim",
   "blink.cmp",
-  "claudecode.nvim",
-  "codecompanion.nvim",
   "coerce.nvim",
   "conform.nvim",
   "crates.nvim",
@@ -228,7 +225,7 @@ local function run()
   check(vim.g.loaded_python3_provider == 0, "the Python provider was enabled by opening a .py file")
 
   -- On/off switches registered (configs/toggles.lua)
-  for _, key in ipairs { "F", "d", "l", "c", "h", "s", "N", "g", "r", "v", "C", "H" } do
+  for _, key in ipairs { "F", "d", "l", "c", "h", "s", "N", "g", "r", "v", "C", "H", "b", "S", "M" } do
     check(vim.fn.maparg("<leader>u" .. key, "n") ~= "", "toggle <leader>u" .. key .. " is not mapped")
   end
 
@@ -239,6 +236,61 @@ local function run()
   check(vim.treesitter.highlighter.active[long] == nil, "treesitter still running in a big file")
 
   no_error "after opening files"
+
+  -- 5b. Remote (lua/remote): only init.lua at startup, every public name resolves
+  for mod in pairs(package.loaded) do
+    check(not mod:match "^remote%.", "remote submodule loaded at startup: " .. mod)
+  end
+  local remote = require "remote"
+  for name, sub in pairs(remote.lazy) do
+    local ok, value = pcall(function()
+      return remote[name]
+    end)
+    local want = (name == "READY" or name == "REUSED") and "string" or "function"
+    check(ok and type(value) == want, "remote." .. name .. " does not resolve")
+    check(package.loaded["remote." .. sub] ~= nil, "remote." .. name .. " did not load remote." .. sub)
+  end
+
+  -- 6. Keys: NvChad leftovers gone, Vim's own back, this config's in place
+  for _, lhs in ipairs { "<leader>fm", "<leader>fw", "<leader>th", "<leader>h", "<leader>v", "<leader>rn", "<C-o>" } do
+    check(vim.fn.maparg(lhs, "n") == "", lhs .. " is mapped again (NvChad leftover, or over a Vim default)")
+  end
+  for _, lhs in ipairs { "<leader>fp", "<leader>cf", "<leader>gg", "<leader>tt", "<C-n>" } do
+    check(vim.fn.maparg(lhs, "n") ~= "", lhs .. " is not mapped")
+  end
+
+  -- 7. Shared helpers (lua/utils)
+  local fs = require "utils.fs"
+  local json = dir .. "/helpers/data.json"
+  check(fs.write_json(json, { a = 1 }) and fs.read_json(json).a == 1, "utils.fs: JSON did not round-trip")
+  check(fs.read_json(dir .. "/helpers/missing.json") == nil, "utils.fs: a missing file is not nil")
+
+  local win = require "utils.win"
+  check(not win.is_float(vim.api.nvim_get_current_win()), "utils.win: the current window reads as a float")
+  check(#win.tab_wins() >= 1, "utils.win: no layout windows found")
+  check(#require("utils.wintree").leaves(vim.fn.winlayout()) == #win.tab_wins(), "utils.wintree: leaves ~= windows")
+
+  local git = require "utils.git"
+  check(git.dir_root(dir .. "/helpers") == nil, "utils.git: a plain directory reads as a repository")
+  local missing, listed
+  require("utils.proc").run({ "no-such-binary-smoke" }, function(out)
+    missing = out.code
+  end)
+  git.run({ "--version" }, function(out)
+    listed = out.code == 0 and #git.lines(out) == 1
+  end)
+  vim.wait(5000, function()
+    return missing ~= nil and listed ~= nil
+  end, 20)
+  check(missing == -1, "utils.proc: a missing binary did not call back with code -1")
+  check(listed == true, "utils.git: `git --version` did not run")
+
+  -- 8. Plain Vim keys: mappings.lua also loads with the VS Code layer off
+  package.loaded.settings.vscode_keys = false
+  package.loaded.mappings = nil
+  local ok, err = pcall(require, "mappings")
+  check(ok, "mappings.lua fails with settings.vscode_keys = false: " .. tostring(err))
+  no_error "with settings.vscode_keys = false"
 end
 
 vim.api.nvim_create_autocmd("VimEnter", {

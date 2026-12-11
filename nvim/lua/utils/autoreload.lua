@@ -18,6 +18,7 @@
 --     a safety net.
 local M = {}
 local uv = vim.uv
+local Git = require "utils.git"
 
 local POLL_MS = 2000
 local DEBOUNCE_MS = 150
@@ -222,7 +223,7 @@ local function refresh_git_views()
     end)
   end
   if package.loaded["configs.statusline"] then
-    pcall(require("configs.statusline").refresh_upstream)
+    pcall(require("configs.statusline").refresh_upstream, nil, true)
   end
   if package.loaded["diffview.lib"] then
     for _, view in ipairs(require("diffview.lib").views) do
@@ -290,12 +291,12 @@ function M.sync()
     local dir = vim.fs.dirname(name)
     want[dir] = want[dir] or {}
     want[dir].files = true
-    local root = vim.fs.root(name, ".git")
+    local root = Git.dir_root(dir)
     if root then
       roots[root] = true
     end
   end
-  local cwd_root = vim.fs.root(uv.cwd(), ".git")
+  local cwd_root = Git.dir_root()
   if cwd_root then
     roots[cwd_root] = true
   end
@@ -509,7 +510,12 @@ function M.setup()
   )
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinClosed", "TabEnter" }, {
     group = group,
-    callback = function()
+    callback = function(ev)
+      -- (floats come and go all the time and never hold the git views)
+      local win = ev.event == "WinClosed" and tonumber(ev.match) or vim.api.nvim_get_current_win()
+      if ev.event ~= "TabEnter" and require("utils.win").is_float(win) then
+        return
+      end
       vim.schedule(watch_tree)
     end,
   })

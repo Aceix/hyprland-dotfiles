@@ -9,9 +9,10 @@ M.dir = vim.fn.stdpath "data" .. "/file-history"
 
 local queue, busy = {}, false
 
+-- (callbacks run on the main loop: utils/git.lua)
 local function git(args, on_exit)
-  local cmd = { "git", "--work-tree", M.dir, "--git-dir", M.dir .. "/.git" }
-  vim.system(vim.list_extend(cmd, args), { text = true }, on_exit)
+  local cmd = { "--work-tree", M.dir, "--git-dir", M.dir .. "/.git" }
+  require("utils.git").run(vim.list_extend(cmd, args), on_exit)
 end
 
 local function init()
@@ -41,16 +42,20 @@ local function drain()
   -- message = the path
   local copy = M.dir .. "/" .. vim.fn.hostname() .. path
   vim.fn.mkdir(vim.fs.dirname(copy), "p")
-  local next = vim.schedule_wrap(drain)
-  vim.uv.fs_copyfile(path, copy, function(err)
-    if err then
-      return next()
-    end
-    git({ "add", copy }, function()
-      -- exits 1 when the file didn't change, which is fine
-      git({ "commit", "-q", "-m", path, "--", copy }, next)
+  vim.uv.fs_copyfile(
+    path,
+    copy,
+    -- (back on the main loop: a process can't be started from a libuv callback)
+    vim.schedule_wrap(function(err)
+      if err then
+        return drain()
+      end
+      git({ "add", copy }, function()
+        -- exits 1 when the file didn't change, which is fine
+        git({ "commit", "-q", "-m", path, "--", copy }, drain)
+      end)
     end)
-  end)
+  )
 end
 
 local function skip(buf, path)

@@ -25,6 +25,7 @@ return {
   },
   keys = {
     { "<leader>rs", "<cmd>RemoteStart<cr>", desc = "Remote: Open (SSH / Dev Containers)" },
+    -- (rD / rR / rq inside a container: devcontainer/init.lua setup(), where this plugin is off)
     { "<leader>rD", "<cmd>Devcontainer<cr>", desc = "Dev Containers: Actions" },
     { "<leader>rR", "<cmd>Devcontainer rebuild<cr>", desc = "Dev Containers: Rebuild and reopen" },
     { "<leader>rq", "<cmd>Devcontainer detach<cr>", desc = "Dev Containers: Detach (stops it)" },
@@ -39,10 +40,12 @@ return {
   init = function()
     require("devcontainer").watch()
   end,
-  opts = require "configs.remote-nvim",
+  opts = function()
+    return require "configs.remote-nvim"
+  end,
   config = function(_, opts)
     require("remote-nvim").setup(opts)
-    local remote = require "utils.remote"
+    local remote = require "remote"
     remote.keep_progress_view()
     remote.secure_launch()
     remote.track_sessions()

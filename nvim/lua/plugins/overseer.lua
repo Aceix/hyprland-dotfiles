@@ -14,7 +14,6 @@ return {
   "stevearc/overseer.nvim",
   cmd = { "OverseerRun", "OverseerToggle", "OverseerOpen", "OverseerClose", "OverseerShell", "OverseerTaskAction" },
   keys = {
-    { "<leader>o", "", desc = "+tasks" },
     { "<leader>or", "<cmd>OverseerRun<cr>", desc = "Run Task…" },
     { "<leader>ol", rerun_last, desc = "Rerun Last Task" },
     { "<leader>os", "<cmd>OverseerShell<cr>", desc = "Run Shell Command as Task" },

@@ -18,7 +18,7 @@
 -- when something is picked (core.guard).
 local core = require "devcontainer.core"
 local project = require "devcontainer.project"
-local remote = require "utils.remote"
+local remote = require "remote"
 
 local M = {}
 
@@ -85,18 +85,19 @@ end
 -- Saved sessions, last used first; kind: "ssh" | "devpod" | nil for both.
 -- running() is asked live (in-memory, no shell), for the popup's status.
 function M.sessions(kind)
-  local rn = core.rn()
-  if not rn then
-    return {}
-  end
-  local live = rn.session_provider:get_all_sessions()
+  local sessions = require "remote.sessions"
+  local live = sessions.live()
   local out = {}
-  for id, cfg in pairs(rn.session_provider:get_config_provider():get_workspace_config()) do
+  for id, cfg in pairs(sessions.saved()) do
     local devpod = cfg.provider == "devpod"
     if not kind or kind == (devpod and "devpod" or "ssh") then
       local name, detail = describe(id, cfg)
       out[#out + 1] = {
-        id = id, devpod = devpod, name = name, detail = detail, last_used = cfg.last_used or 0,
+        id = id,
+        devpod = devpod,
+        name = name,
+        detail = detail,
+        last_used = cfg.last_used or 0,
         running = function()
           local s = live[id]
           return s ~= nil and s:is_remote_server_running()
@@ -119,35 +120,58 @@ end
 
 -- What can be done to a saved session: its submenu, and the list keys
 local ROW = {
-  { key = "o", name = "Open", run = function(s)
-    if s.devpod then
-      return core.guard(true, runtime().attach)(target(s))
-    end
-    remote.connect(s.id)
-  end },
-  { key = "r", name = "Rebuild Container", devpod = true, run = function(s)
-    core.guard(true, runtime().rebuild)(target(s))
-  end },
-  { key = "s", name = "Stop", run = function(s)
-    if s.devpod then
-      return runtime().stop(target(s))
-    end
-    vim.cmd.RemoteStop(s.id)
-  end },
-  { key = "v", name = "Show Log", run = function(s)
-    if s.devpod then
-      return runtime().log(target(s))
-    end
-    vim.cmd "RemoteLog"
-  end },
-  { key = "x", name = "Forget…", devpod_name = "Delete Container…", hl = "ExRed", run = function(s)
-    if s.devpod then
-      return runtime().delete(target(s))
-    end
-    if vim.fn.confirm(("Forget %s?"):format(s.id), "&Forget\n&Cancel", 2) == 1 then
-      vim.cmd.RemoteConfigDel(s.id)
-    end
-  end },
+  {
+    key = "o",
+    name = "Open",
+    run = function(s)
+      if s.devpod then
+        return core.guard(true, runtime().attach)(target(s))
+      end
+      remote.connect(s.id)
+    end,
+  },
+  {
+    key = "r",
+    name = "Rebuild Container",
+    devpod = true,
+    run = function(s)
+      core.guard(true, runtime().rebuild)(target(s))
+    end,
+  },
+  {
+    key = "s",
+    name = "Stop",
+    run = function(s)
+      if s.devpod then
+        return runtime().stop(target(s))
+      end
+      vim.cmd.RemoteStop(s.id)
+    end,
+  },
+  {
+    key = "v",
+    name = "Show Log",
+    run = function(s)
+      if s.devpod then
+        return runtime().log(target(s))
+      end
+      vim.cmd "RemoteLog"
+    end,
+  },
+  {
+    key = "x",
+    name = "Forget…",
+    devpod_name = "Delete Container…",
+    hl = "ExRed",
+    run = function(s)
+      if s.devpod then
+        return runtime().delete(target(s))
+      end
+      if vim.fn.confirm(("Forget %s?"):format(s.id), "&Forget\n&Cancel", 2) == 1 then
+        vim.cmd.RemoteConfigDel(s.id)
+      end
+    end,
+  },
 }
 
 local function row_action(key, s)
@@ -166,7 +190,9 @@ local function row_items(s)
     if s.devpod or not a.devpod then
       local run = row_action(a.key, s)
       items[#items + 1] = {
-        name = (s.devpod and a.devpod_name or a.name), rtxt = a.key, hl = a.hl,
+        name = (s.devpod and a.devpod_name or a.name),
+        rtxt = a.key,
+        hl = a.hl,
         cmd = function()
           vim.schedule(run)
         end,
@@ -235,12 +261,16 @@ function M.list(title, rows)
           r.run()
         end))
         for lhs, key in pairs(ROW_KEYS) do
-          map({ "i", "n" }, lhs, take(function(r)
-            local run = r.session and row_action(key, r.session)
-            if run then
-              run()
-            end
-          end))
+          map(
+            { "i", "n" },
+            lhs,
+            take(function(r)
+              local run = r.session and row_action(key, r.session)
+              if run then
+                run()
+              end
+            end)
+          )
         end
         return true
       end,
@@ -251,8 +281,12 @@ end
 local function session_row(s)
   local running = s.running()
   return {
-    icon = s.devpod and BOX or SSH, label = s.name, detail = s.detail,
-    status = running and "● running" or ago(s.last_used), running = running, session = s,
+    icon = s.devpod and BOX or SSH,
+    label = s.name,
+    detail = s.detail,
+    status = running and "● running" or ago(s.last_used),
+    running = running,
+    session = s,
     run = row_action("o", s),
     help = table.concat({
       ("**%s** — %s"):format(s.name, s.devpod and "Dev Container" or "SSH"),
@@ -270,7 +304,7 @@ local SSH_CONFIG = vim.fn.expand "~/.ssh/config"
 local function config_hosts()
   local rn = core.rn()
   local ok, hosts = pcall(function()
-    local parser = require("remote-nvim.providers.ssh.ssh_config_parser")()
+    local parser = require "remote-nvim.providers.ssh.ssh_config_parser"()
     for _, path in ipairs(rn.config.ssh_config.ssh_config_file_paths) do
       parser = parser:parse_config_file(path)
     end
@@ -421,7 +455,9 @@ end
 function A.workspaces()
   local rows = vim.tbl_map(session_row, M.sessions "devpod")
   rows[#rows + 1] = {
-    icon = BOX, label = "Existing DevPod Workspace…", run = plugin("devpod.existing_workspace", false),
+    icon = BOX,
+    label = "Existing DevPod Workspace…",
+    run = plugin("devpod.existing_workspace", false),
     help = "Open a workspace DevPod knows that isn't listed here (e.g. created from DevPod's own UI).",
   }
   M.list("Dev Container Workspaces", rows)
@@ -471,7 +507,9 @@ function A.hosts()
   table.sort(names)
   for _, n in ipairs(names) do
     rows[#rows + 1] = {
-      icon = SSH, label = n, detail = "~/.ssh/config",
+      icon = SSH,
+      label = n,
+      detail = "~/.ssh/config",
       run = function()
         connect_host(n)
       end,
@@ -479,12 +517,20 @@ function A.hosts()
     }
   end
   vim.list_extend(rows, {
-    { icon = "", label = "Add New SSH Host…", run = A.add_host,
+    {
+      icon = "",
+      label = "Add New SSH Host…",
+      run = A.add_host,
       help = "Type an ssh command (`user@host -p 2222 -i ~/.ssh/key`); the Host entry is shown before it's added "
-        .. "to ~/.ssh/config." },
+        .. "to ~/.ssh/config.",
+    },
     { icon = "", label = "Configure SSH Hosts…", run = A.configure_hosts, help = "Open ~/.ssh/config." },
-    { icon = "", label = "Connect with an ssh Command…", run = plugin "ssh.manual_input",
-      help = "Connect once without saving a Host entry." },
+    {
+      icon = "",
+      label = "Connect with an ssh Command…",
+      run = plugin "ssh.manual_input",
+      help = "Connect once without saving a Host entry.",
+    },
   })
   M.list("Connect to Host", rows)
 end
@@ -503,12 +549,26 @@ local function with_target(fn)
 end
 
 local COMMANDS = {
-  open = A.open, rebuild = A.rebuild, reset = A.reset, config = A.config, new = A.new, clone = A.clone,
-  detach = A.detach, workspaces = A.workspaces,
-  attach = with_target(function(t) runtime().attach(t) end),
-  stop = with_target(function(t) runtime().stop(t) end),
-  delete = with_target(function(t) runtime().delete(t) end),
-  log = with_target(function(t) runtime().log(t) end),
+  open = A.open,
+  rebuild = A.rebuild,
+  reset = A.reset,
+  config = A.config,
+  new = A.new,
+  clone = A.clone,
+  detach = A.detach,
+  workspaces = A.workspaces,
+  attach = with_target(function(t)
+    runtime().attach(t)
+  end),
+  stop = with_target(function(t)
+    runtime().stop(t)
+  end),
+  delete = with_target(function(t)
+    runtime().delete(t)
+  end),
+  log = with_target(function(t)
+    runtime().log(t)
+  end),
 }
 
 -- === Popups ==================================================================
@@ -521,7 +581,9 @@ end
 -- A popup item running action `fn` with ctx, once the popup has closed
 local function item(icon, name, key, fn, ctx, hl)
   return {
-    name = icon .. "  " .. name, rtxt = key, hl = hl,
+    name = icon .. "  " .. name,
+    rtxt = key,
+    hl = hl,
     cmd = function()
       vim.schedule(function()
         fn(ctx)
@@ -572,11 +634,21 @@ local LABEL = 44
 local function session_item(s, i)
   local label = M.row_label(s.name, s.detail, LABEL)
   local open = row_action("o", s)
-  local it = { rtxt = tostring(i), session = s, cmd = function() vim.schedule(open) end }
+  local it = {
+    rtxt = tostring(i),
+    session = s,
+    cmd = function()
+      vim.schedule(open)
+    end,
+  }
   function it.render()
     local running = s.running()
-    it.name = ("%s %s  %s %8s"):format(running and "●" or " ", s.devpod and BOX or SSH, label,
-      running and "running" or ago(s.last_used))
+    it.name = ("%s %s  %s %8s"):format(
+      running and "●" or " ",
+      s.devpod and BOX or SSH,
+      label,
+      running and "running" or ago(s.last_used)
+    )
     it.hl = running and "ExGreen" or nil
   end
   it.render()
@@ -734,30 +806,36 @@ end
 
 -- Running dots and "2h ago" kept current while the popup is open
 local function keep_live(buf, items)
-  if not vim.iter(items):any(function(it) return it.render end) then
+  if not vim.iter(items):any(function(it)
+    return it.render
+  end) then
     return
   end
   local timer = assert(vim.uv.new_timer())
-  timer:start(1000, 1000, vim.schedule_wrap(function()
-    if timer:is_closing() then
-      return
-    end
-    if not api.nvim_buf_is_valid(buf) then
-      timer:stop()
-      return timer:close()
-    end
-    local changed = false
-    for _, it in ipairs(items) do
-      if it.render then
-        local before = it.name
-        it.render()
-        changed = changed or it.name ~= before
+  timer:start(
+    1000,
+    1000,
+    vim.schedule_wrap(function()
+      if timer:is_closing() then
+        return
       end
-    end
-    if changed then
-      require("volt").redraw(buf, "items")
-    end
-  end))
+      if not api.nvim_buf_is_valid(buf) then
+        timer:stop()
+        return timer:close()
+      end
+      local changed = false
+      for _, it in ipairs(items) do
+        if it.render then
+          local before = it.name
+          it.render()
+          changed = changed or it.name ~= before
+        end
+      end
+      if changed then
+        require("volt").redraw(buf, "items")
+      end
+    end)
+  )
 end
 
 function M.open(opts)

@@ -4,7 +4,7 @@
 -- remote-nvim doesn't copy wholesale) and usually no CLI. So:
 --
 --  * a Linux machine copies its built parsers (data/site) to remotes on the
---    same OS and CPU (configs/remote-nvim.lua, utils/remote.lua). They need
+--    same OS and CPU (configs/remote-nvim.lua, remote/sync.lua). They need
 --    only glibc 2.14, so they load in nearly any Linux container or host.
 --  * ensure() repairs the query links that copy leaves pointing at this
 --    machine's plugin dir, drops parsers that don't load there, and builds
@@ -139,7 +139,7 @@ end
 -- `on_built` runs after a build, not when nothing was missing.
 function M.ensure(wanted, on_built)
   local ts = require "nvim-treesitter"
-  local remote = require("utils.remote").is_remote
+  local remote = require("remote").is_remote
   if remote then
     repair_query_links()
   end
@@ -160,11 +160,16 @@ function M.ensure(wanted, on_built)
     return
   end
 
+  -- Said once, not at every start: the same message again is left out until
+  -- what's missing (or why) changes. `:checkhealth utils` always lists it.
   local function hint(why)
-    vim.notify(
-      ("[treesitter] %d parser(s) can't be built here (%s): %s"):format(#need, why, table.concat(need, ", ")),
-      vim.log.levels.WARN
-    )
+    local fs = require "utils.fs"
+    local msg = ("%d parser(s) can't be built here (%s): %s"):format(#need, why, table.concat(need, ", "))
+    local said = vim.fn.stdpath "state" .. "/ts-parsers-hint"
+    if fs.read(said) ~= msg then
+      fs.write(said, msg)
+      require "utils.notify" "Treesitter"(msg, vim.log.levels.WARN)
+    end
   end
   if not has_compiler() then
     return hint "no C compiler"

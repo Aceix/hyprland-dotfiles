@@ -12,8 +12,8 @@ M.OLD_WINHL = "DiffAdd:DiffOldAdd,DiffChange:DiffOldChange,DiffText:DiffOldText"
 
 local function diff_wins()
   return vim.tbl_filter(function(win)
-    return vim.wo[win].diff and vim.api.nvim_win_get_config(win).relative == ""
-  end, vim.api.nvim_tabpage_list_wins(0))
+    return vim.wo[win].diff
+  end, require("utils.win").tab_wins())
 end
 
 --- Give the diff panes of each row of the current tab equal widths.
@@ -72,7 +72,11 @@ function M.setup()
   })
   vim.api.nvim_create_autocmd({ "VimResized", "WinClosed", "TabEnter" }, {
     group = group,
-    callback = function()
+    callback = function(ev)
+      -- (a float closing, e.g. the completion menu, moves no diff pane)
+      if ev.event == "WinClosed" and require("utils.win").is_float(tonumber(ev.match)) then
+        return
+      end
       vim.schedule(M.balance)
     end,
   })

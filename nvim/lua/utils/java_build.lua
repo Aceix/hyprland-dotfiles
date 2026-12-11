@@ -65,8 +65,10 @@ function M.compiler()
         notify(("Compiled in %s, running the tests"):format(secs))
       elseif res.status == WITH_ERROR then
         notify(
-          ("Compiled in %s with errors: classes that don't compile will throw "
-            .. "\"Unresolved compilation problem\". :JdtCompile lists them"):format(secs),
+          (
+            "Compiled in %s with errors: classes that don't compile will throw "
+            .. '"Unresolved compilation problem". :JdtCompile lists them'
+          ):format(secs),
           vim.log.levels.WARN
         )
       elseif res.status == CANCELLED then

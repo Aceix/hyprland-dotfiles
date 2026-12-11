@@ -17,6 +17,6 @@ return {
   config = function(_, opts)
     require("file_history").setup(opts)
     -- its blocking save hook; utils/local_history.lua does this
-    vim.api.nvim_del_augroup_by_name "file_history_group"
+    pcall(vim.api.nvim_del_augroup_by_name, "file_history_group")
   end,
 }

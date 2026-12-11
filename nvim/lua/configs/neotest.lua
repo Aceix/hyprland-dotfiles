@@ -64,7 +64,7 @@ return function()
   end
 
   local adapters = {
-    -- Go: reads `go test -json`, works with delve for `<leader>Td`
+    -- Go: reads `go test -json`, works with delve for `<leader>cTd`
     require "neotest-golang",
 
     -- Dart/Flutter: `use_lsp` leans on the dartls outline so generated or

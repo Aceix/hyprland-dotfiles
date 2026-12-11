@@ -13,9 +13,8 @@ local scm_fts = { NeogitStatus = true, gitcommit = true, gitpanel = true }
 -- "explorer" | "scm": what <C-b> brings back after the sidebar is hidden
 M.mode = "explorer"
 
-local function ft_of(win)
-  return vim.bo[vim.api.nvim_win_get_buf(win)].filetype
-end
+local Win = require "utils.win"
+local ft_of = Win.ft
 
 local function is_sidebar_ft(ft)
   return ft == "NvimTree" or scm_fts[ft] == true
@@ -25,22 +24,14 @@ function M.is_sidebar_win(win)
   return is_sidebar_ft(ft_of(win))
 end
 
-local function find_wins(pred)
-  local wins = {}
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if vim.api.nvim_win_get_config(win).relative == "" and pred(ft_of(win)) then
-      wins[#wins + 1] = win
-    end
-  end
-  return wins
-end
+local find_wins = Win.find_by_ft
 
 -- The repo the user is "in": the last edited file's, else the cwd's. (The
 -- current buffer is often the sidebar itself, which has no path.)
 function M.root()
   local buf = require("utils.git_panel").file_buf()
-  local root = buf and require("configs.statusline").git_root(buf)
-  return root or vim.fs.root(vim.uv.cwd(), ".git")
+  local git = require "utils.git"
+  return buf and git.buf_root(buf) or git.dir_root()
 end
 
 local function close_explorer()
@@ -55,9 +46,11 @@ local function close_scm()
   if status then
     status:close()
   end
-  for _, win in ipairs(find_wins(function(ft)
-    return ft == "NeogitStatus" or ft == "gitpanel"
-  end)) do
+  for _, win in
+    ipairs(find_wins(function(ft)
+      return ft == "NeogitStatus" or ft == "gitpanel"
+    end))
+  do
     pcall(vim.api.nvim_win_close, win, false)
   end
 end
@@ -200,7 +193,8 @@ end
 local diff_state
 
 local function git_show(root, spec)
-  local out = vim.system({ "git", "--no-pager", "show", spec }, { cwd = root, text = false }):wait()
+  -- (a local object read, milliseconds; the timeout is for a stalled mount)
+  local out = vim.system({ "git", "--no-pager", "show", spec }, { cwd = root, text = false }):wait(3000)
   if out.code ~= 0 then
     return nil
   end
@@ -335,7 +329,7 @@ end
 ---@param opts? { lnum?: integer, original?: string } original: pre-rename path
 function M.open_diff(path, kind, opts)
   opts = opts or {}
-  local root = vim.fs.root(path, ".git")
+  local root = require("utils.git").path_root(path)
   if not root then
     return M.open_in_editor(path, opts.lnum)
   end
@@ -361,7 +355,8 @@ function M.open_diff(path, kind, opts)
   end
 
   local right_win = vim.api.nvim_get_current_win()
-  local s = { path = path, root = root, bufs = {}, specs = {}, wins = {}, prev_buf = vim.api.nvim_win_get_buf(right_win) }
+  local s =
+    { path = path, root = root, bufs = {}, specs = {}, wins = {}, prev_buf = vim.api.nvim_win_get_buf(right_win) }
   if kind == "unstaged" and vim.uv.fs_stat(path) then
     vim.cmd.edit(vim.fn.fnameescape(path))
     s.file_buf = vim.api.nvim_get_current_buf()
@@ -435,7 +430,7 @@ function M.neogit_open()
   local status, item = neogit_item()
   if not (item and item.absolute_path) or vim.fn.isdirectory(item.absolute_path) == 1 then
     if status then
-      status:_action("n_goto_file")()
+      status:_action "n_goto_file"()
     end
     return
   end
@@ -476,7 +471,7 @@ function M.neogit_click()
   if item and item.absolute_path then
     M.neogit_open()
   elseif section and section:row_range_abs() == pos.line then
-    status:_action("n_toggle")()
+    status:_action "n_toggle"()
   end
 end
 
@@ -485,7 +480,9 @@ function M.neogit_diff()
   local _, item = neogit_item()
   if item and item.absolute_path then
     local rel = vim.fn.fnamemodify(item.absolute_path, ":.")
-    vim.cmd("DiffviewOpen --selected-file=" .. vim.fn.fnameescape(item.absolute_path) .. " -- " .. vim.fn.fnameescape(rel))
+    vim.cmd(
+      "DiffviewOpen --selected-file=" .. vim.fn.fnameescape(item.absolute_path) .. " -- " .. vim.fn.fnameescape(rel)
+    )
   else
     vim.cmd "DiffviewOpen"
   end
@@ -563,16 +560,18 @@ function M.setup()
   local function scrub(win)
     -- (the bottom panel sets its own options, utils/term.lua's configure_win;
     -- edgy's other views, e.g. the docked outline, are meant to have them)
+    local wo = vim.wo[win]
+    -- (checked first: no window has edgy's look before edgy is loaded, so
+    -- asking edgy below never loads it early)
+    if not wo.winhighlight:find("EdgyWinBar", 1, true) then
+      return false
+    end
     if
       M.is_sidebar_win(win)
       or require("edgy.editor").get_win(win)
       or vim.api.nvim_win_get_config(win).relative ~= ""
       or require("utils.term").is_panel_win(win)
     then
-      return false
-    end
-    local wo = vim.wo[win]
-    if not wo.winhighlight:find("EdgyWinBar", 1, true) then
       return false
     end
     wo.winfixwidth = false
@@ -643,7 +642,8 @@ function M.setup()
     callback = function()
       if vim.o.columns ~= columns then
         columns = vim.o.columns
-      elseif not arriving() then
+      -- (maximized, utils/maximize.lua: the side bar is squeezed, not dragged)
+      elseif not vim.t.maximized and not arriving() then
         for _, win in ipairs(vim.v.event.windows or {}) do
           if settled[win] and vim.api.nvim_win_is_valid(win) and in_pane(win) then
             local w = vim.api.nvim_win_get_width(win)

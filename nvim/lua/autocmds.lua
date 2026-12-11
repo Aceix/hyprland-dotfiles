@@ -45,7 +45,6 @@ local session_ignored_filetypes = {
   ["NvimTree"] = true,
   ["Outline"] = true,
   ["trouble"] = true,
-  ["codecompanion"] = true,
   ["dapui_scopes"] = true,
   ["dapui_breakpoints"] = true,
   ["dapui_stacks"] = true,
@@ -184,81 +183,6 @@ vim.api.nvim_create_autocmd({ "BufEnter", "FocusGained", "InsertLeave", "Cmdline
   end,
 })
 
--- CodeCompanion "AI thinking" spinner in the statusline's lsp_msg slot. A
--- single timer: overlapping requests used to start one redraw loop each.
-local stl_group = vim.api.nvim_create_augroup("CodeCompanionStatusline", { clear = true })
-local spinners = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-local spinner = { timer = nil, frame = 1 }
-
-local function set_lsp_msg(msg)
-  local ok, stl_utils = pcall(require, "nvchad.stl.utils")
-  if ok then
-    stl_utils.state.lsp_msg = msg
-    vim.cmd.redrawstatus()
-  end
-end
-
-vim.api.nvim_create_autocmd("User", {
-  pattern = "CodeCompanionRequestStarted",
-  group = stl_group,
-  callback = function()
-    if spinner.timer then
-      return
-    end
-    spinner.timer = vim.uv.new_timer()
-    spinner.timer:start(0, 100, vim.schedule_wrap(function()
-      if not spinner.timer then
-        return -- a tick queued just before the stop
-      end
-      set_lsp_msg(spinners[spinner.frame] .. " AI thinking...")
-      spinner.frame = spinner.frame % #spinners + 1
-    end))
-  end,
-})
-
-vim.api.nvim_create_autocmd("User", {
-  pattern = "CodeCompanionRequestFinished",
-  group = stl_group,
-  callback = function()
-    if not spinner.timer then
-      return
-    end
-    spinner.timer:stop()
-    spinner.timer:close()
-    spinner.timer = nil
-    set_lsp_msg ""
-  end,
-})
-
--- Desktop/system notifications for CodeCompanion actions that need user attention
-local notify_group = vim.api.nvim_create_augroup("CodeCompanionNotifications", { clear = true })
-
-vim.api.nvim_create_autocmd("User", {
-  pattern = "CodeCompanionToolApprovalRequested",
-  group = notify_group,
-  callback = function(args)
-    local name = args.data and args.data.name or "a tool"
-    vim.schedule(function()
-      vim.notify(("CodeCompanion needs your approval for %s"):format(name), vim.log.levels.WARN, {
-        title = "CodeCompanion",
-      })
-    end)
-  end,
-})
-
-vim.api.nvim_create_autocmd("User", {
-  pattern = "CodeCompanionToolApprovalFinished",
-  group = notify_group,
-  callback = function(args)
-    local name = args.data and args.data.name or "the request"
-    vim.schedule(function()
-      vim.notify(("CodeCompanion approval resolved for %s"):format(name), vim.log.levels.INFO, {
-        title = "CodeCompanion",
-      })
-    end)
-  end,
-})
-
 -- Statusline refresh hooks for the custom modules in lua/configs/statusline.lua
 local statusline_group = vim.api.nvim_create_augroup("CustomStatusline", { clear = true })
 
@@ -281,14 +205,6 @@ vim.api.nvim_create_autocmd({ "BufWritePost", "BufEnter", "FocusGained" }, {
   end,
 })
 
-vim.api.nvim_create_autocmd("User", {
-  pattern = "GitSignsUpdate",
-  group = statusline_group,
-  callback = function()
-    require("configs.statusline").refresh_upstream()
-  end,
-})
-
 -- VS Code-style Source Control sidebar, GitLens panel and background fetch
 -- (utils/git_sidebar.lua, utils/git_panel.lua, utils/git_autofetch.lua)
 require("utils.git_sidebar").setup()
@@ -305,6 +221,15 @@ if require("settings").git_autofetch then
   require("utils.git_autofetch").start()
 end
 
+-- :RemoteForward <port> / :RemoteForwardStop [port], <leader>rf / <leader>rp.
+-- Set up here rather than with the remote-nvim plugin so they also exist on
+-- the remote server (where the plugin is off, and where you type them).
+require("utils.port_forward").setup()
+
+-- Repaint when matugen has new wallpaper colours (utils/matugen.lua)
+if not require("remote").is_remote then
+  require("utils.matugen").setup()
+end
 
 -- auto (un)set terminal opacity (kitty via its socket, Ghostty via config reload)
 local term_group = vim.api.nvim_create_augroup("SecureTerminalTransparency", { clear = true })
@@ -329,7 +254,6 @@ if transparency.supported() then
   })
 end
 
-
 -- Big-file guard (utils/bigfile.lua), secrets kept out of swap / undo /
 -- backup files (utils/sensitive.lua), local history snapshots on save
 -- (utils/local_history.lua) and per-project `.nvim.lua` (utils/exrc.lua)
@@ -337,6 +261,8 @@ require("utils.bigfile").setup()
 require("utils.sensitive").setup()
 require("utils.local_history").setup()
 require("utils.exrc").setup()
+-- Recent projects for the Switch Project picker (utils/project_picker.lua)
+require("utils.project_picker").setup()
 
 -- PHP, Rust, shell, Docker, SQL: set up when first opened (lua/langs)
 require("langs").setup()
@@ -345,22 +271,22 @@ require("langs").setup()
 require("utils.breadcrumbs").setup()
 
 -- Fresh remote-nvim host: mason's data dir isn't copied over (configs/remote-nvim.lua),
--- so no LSPs/formatters exist yet. Remind on attach until something's installed.
-if require("utils.remote").is_remote then
+-- so no LSPs/formatters exist yet. mason-tool-installer fetches them a few
+-- seconds after startup; say so, or the first minutes look broken.
+if require("remote").is_remote then
   vim.api.nvim_create_autocmd("UIEnter", {
     once = true,
     callback = function()
       local bin = vim.fn.stdpath "data" .. "/mason/bin"
       if vim.fn.empty(vim.fn.glob(bin .. "/*")) == 1 then
         vim.notify(
-          "New remote host: no Mason tools installed yet.\nRun :MasonToolsInstallSync (needs node/npm for the JS-based LSPs).",
-          vim.log.levels.WARN
+          "New remote host: language servers and formatters are being installed in the background"
+            .. " (:Mason shows progress).\nThe JavaScript-based ones need node/npm on this host."
         )
       end
     end,
   })
 end
-
 
 -- Golden-ratio resize of the focused code split, panels never touched
 -- (utils/autoresize.lua)

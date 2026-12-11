@@ -27,10 +27,15 @@ local function valid_port(p)
   return type(p) == "number" and p == math.floor(p) and p >= 1 and p <= 65535
 end
 
--- Runs `code` on the linked server (this side may already run code there)
+-- Runs `code` on the linked server (this side may already run code there).
+-- Asked for before the connection is up, it waits in link.queue for it.
 local function send(link, code, ...)
-  if link.tcp and not link.tcp:is_closing() then
-    link.tcp:write(vim.mpack.encode { 2, "nvim_exec_lua", { code, { ... } } })
+  local msg = vim.mpack.encode { 2, "nvim_exec_lua", { code, { ... } } }
+  if not link.connected then
+    link.queue = link.queue or {}
+    link.queue[#link.queue + 1] = msg
+  elseif link.tcp and not link.tcp:is_closing() then
+    link.tcp:write(msg)
   end
 end
 
@@ -87,14 +92,10 @@ local function open(link, port, here)
   -- Same binary and options as the session's own connection (keys, jump
   -- hosts, ports); BatchMode since nobody here can answer a prompt
   -- exec: stopping the job then stops ssh itself, not just the shell
-  local cmd = ("exec %s %s -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "
-    .. "-o ConnectTimeout=10 -N -L 127.0.0.1:%d:localhost:%d %s"):format(
-    ex.ssh_binary or "ssh",
-    ex.ssh_conn_opts or "",
-    port,
-    port,
-    vim.fn.shellescape(s.host)
-  )
+  local cmd = (
+    "exec %s %s -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "
+    .. "-o ConnectTimeout=10 -N -L 127.0.0.1:%d:localhost:%d %s"
+  ):format(ex.ssh_binary or "ssh", ex.ssh_conn_opts or "", port, port, vim.fn.shellescape(s.host))
   local f = { host = s.host, port = port, link = link, here = here }
   local ok, job = pcall(vim.system, { "sh", "-c", cmd }, { text = true, stdin = false }, function(out)
     vim.schedule(function()
@@ -102,11 +103,21 @@ local function open(link, port, here)
       if was then
         forwards[key] = nil
       end
+      local err = vim.trim(out.stderr or "")
       if f.up and was then
-        tell(f.link, ("Stopped forwarding port %d (ssh exited)"):format(port), vim.log.levels.WARN, f.here)
+        tell(
+          f.link,
+          ("Stopped forwarding port %d (ssh exited)%s"):format(port, err ~= "" and (":\n" .. err) or ""),
+          vim.log.levels.WARN,
+          f.here
+        )
       elseif not f.up then
-        local err = vim.trim(out.stderr or "")
-        tell(f.link, ("Couldn't forward port %d%s"):format(port, err ~= "" and (":\n" .. err) or ""), vim.log.levels.ERROR, f.here)
+        tell(
+          f.link,
+          ("Couldn't forward port %d%s"):format(port, err ~= "" and (":\n" .. err) or ""),
+          vim.log.levels.ERROR,
+          f.here
+        )
       end
       refresh_all(s.host)
     end)
@@ -158,7 +169,7 @@ end
 
 --- Links the server at localhost:`port` (a remote-nvim SSH session) to this
 --- Neovim, so :RemoteForward typed there can open tunnels here. Called on
---- every connect and reconnect (utils/remote.lua).
+--- every connect and reconnect (remote/folders.lua, remote/reconnect.lua).
 function M.link(session, port)
   port = tonumber(port)
   if not session or not session.host or not valid_port(port) then
@@ -175,6 +186,7 @@ function M.link(session, port)
   link.tcp = tcp
   tcp:connect("127.0.0.1", port, function(err)
     if err then
+      link.queue = nil
       tcp:close()
       return
     end
@@ -220,6 +232,11 @@ function M.link(session, port)
     -- The server's id for this connection, so it knows where to send requests
     -- (Lua there can't tell which channel called it)
     tcp:write(vim.mpack.encode { 0, 1, "nvim_get_api_info", {} })
+    link.connected = true
+    for _, msg in ipairs(link.queue or {}) do
+      tcp:write(msg)
+    end
+    link.queue = nil
   end)
 end
 
@@ -291,7 +308,7 @@ local function local_request(action, port)
 end
 
 local function dispatch(action, port)
-  if require("utils.remote").is_remote then
+  if require("remote").is_remote then
     M.request(action, port)
   else
     local_request(action, port)
@@ -301,7 +318,7 @@ end
 -- Forwarded ports: as reported by the connecting Neovim on the remote side,
 -- straight from the running tunnels here
 local function ports()
-  if require("utils.remote").is_remote then
+  if require("remote").is_remote then
     return state.ports, state.host
   end
   local out, host = {}, nil
@@ -337,7 +354,7 @@ function M.setup()
 
   vim.api.nvim_create_user_command("RemoteForwardStop", function(cmd)
     if cmd.args == "" then
-      return dispatch("close_all")
+      return dispatch "close_all"
     end
     local port = tonumber(cmd.args)
     if not valid_port(port) then

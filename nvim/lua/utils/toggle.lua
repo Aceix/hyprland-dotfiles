@@ -1,4 +1,4 @@
--- On/off switches under <leader>u, one row each (the list is in mappings.lua):
+-- On/off switches under <leader>u, one row each (the list is configs/toggles.lua):
 --   { key, name, get = fn() -> bool, set = fn(bool), persist = bool, default = bool }
 -- Snacks.toggle supplies the keymap, its which-key label and icon, and the
 -- notification. `persist` rows are remembered across restarts (and need
@@ -9,27 +9,21 @@
 -- vim.g flag or check package.loaded instead.
 local M = {}
 
+local fs = require "utils.fs"
+
 local path = vim.fn.stdpath "state" .. "/toggles.json"
 local saved
 
 local function load()
   if not saved then
-    local f = io.open(path)
-    local ok, data = pcall(vim.json.decode, f and f:read "*a" or "")
-    if f then
-      f:close()
-    end
-    saved = ok and type(data) == "table" and data or {}
+    local data = fs.read_json(path)
+    saved = type(data) == "table" and data or {}
   end
   return saved
 end
 
 local function save()
-  local f = io.open(path, "w")
-  if f then
-    f:write(vim.json.encode(saved))
-    f:close()
-  end
+  fs.write_json(path, saved)
 end
 
 function M.setup(rows)
@@ -52,8 +46,10 @@ function M.setup(rows)
   end
 end
 
---- Row for a boolean vim.g flag that plugins read when they act
-function M.flag(key, name, var, default)
+--- Row for a remembered switch kept in the boolean `vim.g[var]`, which is
+--- what the feature itself reads (and all a not-yet-loaded plugin needs).
+--- `on_change(on)`, optional, applies it to whatever is already running.
+function M.flag(key, name, var, default, on_change)
   return {
     key,
     name,
@@ -68,6 +64,9 @@ function M.flag(key, name, var, default)
     end,
     set = function(on)
       vim.g[var] = on
+      if on_change then
+        on_change(on)
+      end
     end,
   }
 end

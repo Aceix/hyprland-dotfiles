@@ -1,8 +1,12 @@
+-- Bytecode cache for every `require` below, including the ones before lazy.nvim
+-- (which turns this on itself, but only once it is set up)
+vim.loader.enable()
+
 vim.g.base46_cache = vim.fn.stdpath "data" .. "/base46/"
 vim.g.mapleader = " "
 
--- No-op unless this is a remote-nvim server; see utils/remote.lua
-local remote = require "utils.remote"
+-- No-op unless this is a remote-nvim server; see lua/remote/init.lua
+local remote = require "remote"
 remote.server_init()
 -- Inside a container: its keys and the hand-back to the Neovim it came from
 -- (devcontainer/client.lua). Before the theme below, which a brand-new remote
@@ -38,13 +42,24 @@ require("lazy").setup({
 -- load theme. NvChad compiles it when base46 is installed; on a fresh remote
 -- that install step can fail (plugins still arriving), and without the cache
 -- this file stops here: no options, autocmds or mappings. So build it now.
-if not vim.uv.fs_stat(vim.g.base46_cache .. "defaults") then
+-- (also when matugen wrote new colours while Neovim was closed, utils/matugen.lua)
+if not vim.uv.fs_stat(vim.g.base46_cache .. "defaults") or require("utils.matugen").stale() then
   pcall(function()
     require("base46").load_all_highlights()
   end)
 end
-dofile(vim.g.base46_cache .. "defaults")
-dofile(vim.g.base46_cache .. "statusline")
+-- A cache that still isn't there must not stop the rest of this file either
+for _, part in ipairs { "defaults", "statusline" } do
+  local ok, err = pcall(dofile, vim.g.base46_cache .. part)
+  if not ok then
+    vim.schedule(function()
+      vim.notify(
+        ("Theme not loaded (%s): %s\nFix: :lua require('base46').load_all_highlights()"):format(part, err),
+        vim.log.levels.WARN
+      )
+    end)
+  end
+end
 
 require "options"
 require "autocmds"

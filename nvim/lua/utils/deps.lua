@@ -9,11 +9,23 @@ local data = vim.fn.stdpath "data"
 -- A check is { test = fn() -> bool, what = string, hint = string }, built by
 -- exe() / file() / mason(); `hint` says how to get it.
 local function exe(name, hint)
-  return { test = function() return vim.fn.executable(name) == 1 end, what = "`" .. name .. "`", hint = hint }
+  return {
+    test = function()
+      return vim.fn.executable(name) == 1
+    end,
+    what = "`" .. name .. "`",
+    hint = hint,
+  }
 end
 
 local function file(glob, what, hint)
-  return { test = function() return vim.fn.glob(glob) ~= "" end, what = what, hint = hint }
+  return {
+    test = function()
+      return vim.fn.glob(glob) ~= ""
+    end,
+    what = what,
+    hint = hint,
+  }
 end
 
 local function mason(bin, pkg)
@@ -43,7 +55,9 @@ M.test = {
   python = {
     label = "Python tests",
     {
-      test = function() return require("utils.python").path() ~= "" end,
+      test = function()
+        return require("utils.python").path() ~= ""
+      end,
       what = "a Python interpreter",
       hint = "install python3 or create the project's .venv",
     },

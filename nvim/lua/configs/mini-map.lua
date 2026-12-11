@@ -36,11 +36,7 @@ return function()
       break
     end
   end
-  if
-    type(H) ~= "table"
-    or type(H.normalize_window_options) ~= "function"
-    or type(H.update_map_lines) ~= "function"
-  then
+  if type(H) ~= "table" or type(H.normalize_window_options) ~= "function" or type(H.update_map_lines) ~= "function" then
     return
   end
 
@@ -49,7 +45,8 @@ return function()
 
   -- mini.map's own test for a buffer it maps
   local function is_source(win)
-    return api.nvim_win_get_config(win).relative == "" and vim.tbl_contains({ "", "help" }, vim.bo[api.nvim_win_get_buf(win)].buftype)
+    return api.nvim_win_get_config(win).relative == ""
+      and vim.tbl_contains({ "", "help" }, vim.bo[api.nvim_win_get_buf(win)].buftype)
   end
 
   local function anchor()

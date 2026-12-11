@@ -113,7 +113,12 @@ function M.activate(name)
   active[name] = true
   local spec = M.spec(name)
 
-  require("utils.mason_ensure").ensure(spec.mason, function()
+  require("utils.mason_ensure").ensure(spec.mason, function(ok)
+    if not ok then
+      -- the next file of this type tries again
+      active[name] = nil
+      return
+    end
     for server, overrides in pairs(spec.lsp or {}) do
       if next(overrides) then
         vim.lsp.config(server, overrides)

@@ -9,7 +9,9 @@ local state = {}
 
 local function restore_code(buf)
   local entry = state[buf]
-  if not entry then return end
+  if not entry then
+    return
+  end
 
   entry.image:clear()
   vim.bo[buf].modifiable = true
@@ -72,8 +74,11 @@ function M.toggle()
   state[buf] = { lines = lines, image = img }
 end
 
+local group = vim.api.nvim_create_augroup("SvgPreview", { clear = true })
+
 -- Don't leave a dangling rendered image if the preview buffer gets wiped
 vim.api.nvim_create_autocmd("BufWipeout", {
+  group = group,
   callback = function(args)
     local entry = state[args.buf]
     if entry then
@@ -88,9 +93,12 @@ vim.api.nvim_create_autocmd("BufWipeout", {
 -- our buffer isn't in `hijack_file_patterns` -- so re-render it ourselves
 -- whenever the preview buffer becomes visible again.
 vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter" }, {
+  group = group,
   callback = function(args)
     local entry = state[args.buf]
-    if not entry then return end
+    if not entry then
+      return
+    end
 
     local win = vim.api.nvim_get_current_win()
     entry.image.window = win

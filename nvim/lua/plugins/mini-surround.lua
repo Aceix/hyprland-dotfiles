@@ -3,7 +3,6 @@
 return {
   "nvim-mini/mini.surround",
   keys = {
-    { "gs", "", desc = "+surround" },
     { "gsa", mode = { "n", "x" }, desc = "Add Surrounding" },
     { "gsd", desc = "Delete Surrounding" },
     { "gsr", desc = "Replace Surrounding" },

@@ -49,10 +49,18 @@ function M.set_terminal_opacity(value)
     local ok = pcall(vim.fn.writefile, { ("background-opacity = %.2f"):format(value) }, ghostty_override)
     if ok and vim.fn.executable "gdbus" == 1 then
       vim.system({
-        "gdbus", "call", "--session",
-        "--dest", "com.mitchellh.ghostty",
-        "--object-path", "/com/mitchellh/ghostty",
-        "--method", "org.gtk.Actions.Activate", "reload-config", "[]", "{}",
+        "gdbus",
+        "call",
+        "--session",
+        "--dest",
+        "com.mitchellh.ghostty",
+        "--object-path",
+        "/com/mitchellh/ghostty",
+        "--method",
+        "org.gtk.Actions.Activate",
+        "reload-config",
+        "[]",
+        "{}",
       }, { detach = true })
     end
   end

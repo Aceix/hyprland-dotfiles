@@ -22,7 +22,7 @@ function M.configs(root)
       return true
     end
   end
-  if not add(".devcontainer/devcontainer.json") then
+  if not add ".devcontainer/devcontainer.json" then
     add ".devcontainer.json"
   end
   for name, kind in vim.fs.dir(root .. "/.devcontainer") do

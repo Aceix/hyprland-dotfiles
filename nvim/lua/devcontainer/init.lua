@@ -65,7 +65,7 @@ local function on_config_saved(path)
 end
 
 function M.watch()
-  if require("utils.remote").is_remote then
+  if require("remote").is_remote then
     return
   end
   local group = vim.api.nvim_create_augroup("DevcontainerWatch", { clear = true })
@@ -106,14 +106,18 @@ function M.in_container_setup()
   -- fire UILeave here.
   local had_ui = false
   local timer = assert(vim.uv.new_timer())
-  timer:start(2000, 2000, vim.schedule_wrap(function()
-    if #vim.api.nvim_list_uis() > 0 then
-      had_ui = true
-    elseif had_ui then
-      had_ui = false
-      require("utils.port_forward").request("ui_gone", nil, true)
-    end
-  end))
+  timer:start(
+    2000,
+    2000,
+    vim.schedule_wrap(function()
+      if #vim.api.nvim_list_uis() > 0 then
+        had_ui = true
+      elseif had_ui then
+        had_ui = false
+        require("utils.port_forward").request("ui_gone", nil, true)
+      end
+    end)
+  )
 end
 
 local function complete(lead, line)
@@ -133,7 +137,7 @@ function M.setup(opts)
   end
   M.did_setup = true
 
-  local remote = require "utils.remote"
+  local remote = require "remote"
   local menu = require "devcontainer.menu"
   vim.api.nvim_create_user_command("Devcontainer", function(cmd)
     if #cmd.fargs == 0 then
@@ -145,12 +149,20 @@ function M.setup(opts)
   if remote.is_remote then
     if remote.in_container() then
       M.in_container_setup()
+      -- (the same three keys outside a container: plugins/remote-nvim.lua,
+      -- which is off on this side, configs/lazy.lua)
       local function map(lhs, fn, desc)
         vim.keymap.set("n", lhs, fn, { desc = "Dev Container: " .. desc })
       end
-      map("<leader>rD", function() menu.open { scope = "container" } end, "Actions")
-      map("<leader>rR", function() menu.run "rebuild" end, "Rebuild container")
-      map("<leader>rq", function() menu.run "detach" end, "Reopen folder locally (stop)")
+      map("<leader>rD", function()
+        menu.open { scope = "container" }
+      end, "Actions")
+      map("<leader>rR", function()
+        menu.run "rebuild"
+      end, "Rebuild container")
+      map("<leader>rq", function()
+        menu.run "detach"
+      end, "Reopen folder locally (stop)")
     end
     return
   end

@@ -3,6 +3,8 @@
 -- and the dependency check that runs before anything needs them.
 local M = {}
 
+local proc = require "utils.proc"
+
 -- configs/devcontainer.lua, with any setup() overrides
 M.config = vim.deepcopy(require "configs.devcontainer")
 
@@ -10,9 +12,7 @@ function M.configure(opts)
   M.config = vim.tbl_deep_extend("force", vim.deepcopy(require "configs.devcontainer"), opts or {})
 end
 
-function M.notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Dev Container" })
-end
+M.notify = require "utils.notify" "Dev Container"
 
 -- nil on the remote side, where the plugin is off
 function M.rn()
@@ -28,7 +28,7 @@ function M.devpod_path()
   if vim.fn.executable(PRIVATE) == 1 then
     return PRIVATE
   end
-  return require("utils.remote").bin("devpod", "/Applications/DevPod.app/Contents/MacOS/devpod-cli")
+  return require("remote").bin("devpod", "/Applications/DevPod.app/Contents/MacOS/devpod-cli")
 end
 
 -- The DevPod binary to run now, or nil. Looked up again when the configured
@@ -63,26 +63,38 @@ end
 
 local ENGINES = { "docker", "podman" }
 
-local function answers(bin)
-  local ok, proc = pcall(vim.system, { bin, "info", "--format", "{{.ServerVersion}}" }, { text = true })
-  local out = ok and proc:wait(1500)
-  return out and out.code == 0
-end
+-- `cb(installed, running)`: the installed engines' names and the binary of the
+-- first that answers. Asked off the main loop, so a slow or stopped daemon
+-- never freezes the editor; a running engine is remembered for PROBE_TTL_MS.
+local PROBE_TTL_MS = 30000
+local probe = {}
 
--- Installed engines and the first that answers. Synchronous (up to 1.5s per
--- engine): only call this when the user has picked something.
-local function engines()
-  local installed, running = {}, nil
+local function engines(cb)
+  if probe.running and vim.uv.now() - probe.at < PROBE_TTL_MS then
+    return cb(probe.installed, probe.running)
+  end
+  local installed, bins = {}, {}
   for _, name in ipairs(ENGINES) do
     local bin = vim.fn.exepath(name)
     if bin ~= "" then
       installed[#installed + 1] = name
-      if not running and answers(bin) then
-        running = bin
-      end
+      bins[#bins + 1] = bin
     end
   end
-  return installed, running
+  local function try(i)
+    if not bins[i] then
+      probe = {}
+      return cb(installed, nil)
+    end
+    proc.run({ bins[i], "info", "--format", "{{.ServerVersion}}" }, { timeout = 5000 }, function(out)
+      if out.code ~= 0 then
+        return try(i + 1)
+      end
+      probe = { installed = installed, running = bins[i], at = vim.uv.now() }
+      cb(installed, bins[i])
+    end)
+  end
+  try(1)
 end
 
 -- "pacman" | "dnf" | "apt" | "brew"
@@ -129,15 +141,18 @@ local function devpod_install()
   }
 end
 
--- What's missing for a DevPod action: { devpod = true, engine = true, daemon = "docker" }.
--- On success the running engine becomes remote-nvim's docker_binary.
-function M.missing(needs_engine)
+-- `cb(what)`: what's missing for a DevPod action,
+-- { devpod = true, engine = true, daemon = "docker" }. On success the running
+-- engine becomes remote-nvim's docker_binary.
+function M.missing(needs_engine, cb)
   local what = {}
   if not M.devpod() then
     what.devpod = true
   end
-  if needs_engine then
-    local installed, running = engines()
+  if not needs_engine then
+    return cb(what)
+  end
+  engines(function(installed, running)
     if running then
       local rn = M.rn()
       if rn then
@@ -148,8 +163,8 @@ function M.missing(needs_engine)
     else
       what.daemon = installed[1]
     end
-  end
-  return what
+    cb(what)
+  end)
 end
 
 function M.install_text(what)
@@ -184,24 +199,9 @@ end
 -- the provider and doesn't add its own.
 local provider_ready = {}
 
-local function run(cmd, cb)
-  local ok = pcall(vim.system, cmd, { text = true }, function(out)
-    vim.schedule(function()
-      cb(out)
-    end)
-  end)
-  if not ok then
-    vim.schedule(function()
-      cb { code = -1, stderr = "couldn't run " .. cmd[1] }
-    end)
-  end
-end
+local run = proc.run
 M.run = run
-
-function M.error_text(out)
-  local text = vim.trim((out.stderr or "") .. "\n" .. (out.stdout or ""))
-  return text ~= "" and text or ("exit code " .. tostring(out.code))
-end
+M.error_text = proc.error_text
 
 function M.ensure_provider(cb)
   local rn = M.rn()
@@ -231,17 +231,18 @@ end
 function M.guard(needs_engine, action)
   return function(...)
     local args = { n = select("#", ...), ... }
-    local what = M.missing(needs_engine)
-    if next(what) then
-      return show_missing(what)
-    end
-    if not needs_engine then
-      return action(unpack(args, 1, args.n))
-    end
-    M.ensure_provider(function(ok)
-      if ok then
-        action(unpack(args, 1, args.n))
+    M.missing(needs_engine, function(what)
+      if next(what) then
+        return show_missing(what)
       end
+      if not needs_engine then
+        return action(unpack(args, 1, args.n))
+      end
+      M.ensure_provider(function(ok)
+        if ok then
+          action(unpack(args, 1, args.n))
+        end
+      end)
     end)
   end
 end

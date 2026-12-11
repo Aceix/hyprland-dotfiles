@@ -214,19 +214,27 @@ function M.cycle(dir)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true })
   end
   for _, k in ipairs { "<C-Tab>", "<Tab>", "j", "<Down>", "<C-n>" } do
-    bmap(k, function() move(1) end)
+    bmap(k, function()
+      move(1)
+    end)
   end
   for _, k in ipairs { "<C-S-Tab>", "<S-Tab>", "k", "<Up>", "<C-p>" } do
-    bmap(k, function() move(-1) end)
+    bmap(k, function()
+      move(-1)
+    end)
   end
   for _, k in ipairs { "<CR>", "<Space>", "l", "<2-LeftMouse>" } do
-    bmap(k, function() open() end)
+    bmap(k, function()
+      open()
+    end)
   end
   for _, k in ipairs { "<Esc>", "q", "<C-c>", "h" } do
     bmap(k, close)
   end
   for i = 1, math.min(#list, 9) do
-    bmap(tostring(i), function() open(i) end)
+    bmap(tostring(i), function()
+      open(i)
+    end)
   end
 
   -- Clicking or jumping elsewhere cancels, like VS Code losing focus

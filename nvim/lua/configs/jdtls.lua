@@ -44,9 +44,12 @@ return function()
   }
   local function find_root(buf)
     local git = vim.fs.root(buf, ".git")
-    if git and vim.iter(build_files):any(function(f)
-      return vim.uv.fs_stat(vim.fs.joinpath(git, f)) ~= nil
-    end) then
+    if
+      git
+      and vim.iter(build_files):any(function(f)
+        return vim.uv.fs_stat(vim.fs.joinpath(git, f)) ~= nil
+      end)
+    then
       return git
     end
     return vim.fs.root(buf, build_files) or git
@@ -120,7 +123,11 @@ return function()
     }
   end
 
-  vim.api.nvim_create_autocmd("FileType", { pattern = "java", callback = attach })
+  vim.api.nvim_create_autocmd("FileType", {
+    group = vim.api.nvim_create_augroup("JdtlsAttach", { clear = true }),
+    pattern = "java",
+    callback = attach,
+  })
 
   -- ft = "java" means the FileType event that loaded this plugin has already
   -- fired, so the buffer that triggered it needs attaching by hand.

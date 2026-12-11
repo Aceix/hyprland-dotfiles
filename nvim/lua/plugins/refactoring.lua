@@ -13,7 +13,6 @@ return {
   cond = vim.fn.has "nvim-0.12.5" == 1,
   cmd = "Refactor",
   keys = {
-    { "<leader>cx", "", mode = { "n", "x" }, desc = "+refactor" },
     { "<leader>cxx", op "select_refactor", mode = { "n", "x" }, desc = "Pick a Refactor" },
     { "<leader>cxe", op "extract_func", mode = { "n", "x" }, expr = true, desc = "Extract Function" },
     { "<leader>cxv", op "extract_var", mode = { "n", "x" }, expr = true, desc = "Extract Variable" },

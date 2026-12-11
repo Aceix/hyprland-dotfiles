@@ -1,12 +1,9 @@
--- nvim-treesitter is pinned to the `main` branch (see lazy-lock.json), which
--- dropped the old setup() options. Only `ensure_installed` below is still read,
--- and only by NvChad's `:TSInstallAll` command -- nothing installs parsers
--- automatically, so **run `:TSInstallAll` after adding a language here**.
--- Building parsers on `main` needs the `tree-sitter` CLI on $PATH, not just cc.
---
--- `highlight` / `indent` / `auto_install` are inert: NvChad starts highlighting
--- from a FileType autocmd (`pcall(vim.treesitter.start)`), and `main` has no
--- auto-install. They are kept only so this list stays portable.
+-- The parsers every machine gets. nvim-treesitter is on its `main` branch,
+-- which has no setup() options: plugins/treesitter.lua builds whatever is
+-- listed here and missing (utils/ts_parsers.lua), at startup, in the
+-- background. NvChad's `:TSInstallAll` reads the same list. Building needs a
+-- C compiler; the `tree-sitter` CLI is fetched when it isn't on $PATH.
+-- Languages set up on first use add theirs in lua/langs.
 return {
   ensure_installed = {
     "bash",
@@ -44,11 +41,4 @@ return {
     "vimdoc",
     "astro",
   },
-  highlight = {
-    enable = true,
-  },
-  indent = {
-    enable = true,
-  },
-  auto_install = true,
 }

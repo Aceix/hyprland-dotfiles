@@ -35,7 +35,7 @@ end
 
 -- Sends the UI from the container's server back here
 local function call_back(port)
-  return require("utils.remote").rpc_notify(
+  return require("remote").rpc_notify(
     server(port),
     "local addr = ...; vim.schedule(function() pcall(vim.cmd.connect, addr) end)",
     { vim.v.servername }
@@ -61,14 +61,18 @@ function M.arm_idle(session)
   local id = session.unique_host_id
   local timer = assert(vim.uv.new_timer())
   idle[id] = timer
-  timer:start(hours * 3600 * 1000, 0, vim.schedule_wrap(function()
-    if idle[id] == timer then
-      idle[id] = nil
-    end
-    pcall(timer.close, timer)
-    notify(("Stopping Dev Container %s after %sh without a UI"):format(id, hours))
-    require("devcontainer.runtime").stop { id = id, session = session }
-  end))
+  timer:start(
+    hours * 3600 * 1000,
+    0,
+    vim.schedule_wrap(function()
+      if idle[id] == timer then
+        idle[id] = nil
+      end
+      pcall(timer.close, timer)
+      notify(("Stopping Dev Container %s after %sh without a UI"):format(id, hours))
+      require("devcontainer.runtime").stop { id = id, session = session }
+    end)
+  )
 end
 
 -- Stops watching the handed-off session; returns it
@@ -106,14 +110,12 @@ end
 -- No UI is here and none is coming back: end, as an embedded Neovim ends
 -- with its terminal, leaving nothing running. Containers this Neovim started
 -- are stopped first (even with stop_on_close off: nothing would be left to
--- stop them). Unsaved changes stay in swap files: SIGTERM keeps them, as
--- utils/remote.lua's keep_alive does; :qa! would delete them.
+-- stop them). Unsaved changes stay in swap files (remote/init.lua shut_down).
 local function end_here()
   if ui_attached() then
     return
   end
-  local rn = core.rn()
-  for _, s in pairs(rn and rn.session_provider:get_all_sessions() or {}) do
+  for _, s in pairs(require("remote.sessions").live()) do
     if s._devpod_workspace_active then
       pcall(function()
         vim.system(core.devpod_cmd(s, "stop", s.unique_host_id), { text = true }):wait(15000)
@@ -121,14 +123,7 @@ local function end_here()
       s._devpod_workspace_active = false
     end
   end
-  local unsaved = vim.iter(api.nvim_list_bufs()):any(function(b)
-    return vim.bo[b].modified and vim.bo[b].buftype == ""
-  end)
-  if unsaved then
-    pcall(vim.cmd, "silent! preserve")
-    return vim.uv.kill(vim.fn.getpid(), "sigterm")
-  end
-  vim.cmd "qa!"
+  require("remote").shut_down(true)
 end
 
 -- The UI went down with the container side (:q there, terminal closed,
@@ -177,20 +172,24 @@ local function watch(session)
   local timer = assert(vim.uv.new_timer())
   state.timer = timer
   local pending = false
-  timer:start(2000, 2000, vim.schedule_wrap(function()
-    if state.timer ~= timer or pending or ui_attached() then
-      return
-    end
-    if state.gone or not session:is_remote_server_running() then
-      pending = true
-      vim.defer_fn(function()
-        pending = false
-        if state.session == session and not ui_attached() then
-          on_lost()
-        end
-      end, 1500)
-    end
-  end))
+  timer:start(
+    2000,
+    2000,
+    vim.schedule_wrap(function()
+      if state.timer ~= timer or pending or ui_attached() then
+        return
+      end
+      if state.gone or not session:is_remote_server_running() then
+        pending = true
+        vim.defer_fn(function()
+          pending = false
+          if state.session == session and not ui_attached() then
+            on_lost()
+          end
+        end, 1500)
+      end
+    end)
+  )
 end
 
 -- Stores this Neovim's address in the container's server, and confirms it:
@@ -200,22 +199,16 @@ local function tell_return(port, cb, tries)
   tries = tries or 5
   local addr = vim.v.servername
   local expr = ("luaeval('(function(a) vim.g.devcontainer_return = a; return a end)(_A)', '%s')"):format(addr)
-  local cmd = { vim.v.progpath, "--clean", "--headless", "--server", server(port), "--remote-expr", expr }
-  local ok = pcall(vim.system, cmd, { text = true, timeout = 5000 }, function(out)
-    vim.schedule(function()
-      if vim.trim(out.stdout or "") == addr then
-        return cb(true)
-      elseif tries <= 1 then
-        return cb(false)
-      end
-      vim.defer_fn(function()
-        tell_return(port, cb, tries - 1)
-      end, 1000)
-    end)
-  end)
-  if not ok then
-    cb(false)
-  end
+  require("remote").remote_expr(server(port), expr, function(out)
+    if vim.trim(out.stdout or "") == addr then
+      return cb(true)
+    elseif tries <= 1 or out.code == -1 then -- (-1: nvim itself couldn't be started)
+      return cb(false)
+    end
+    vim.defer_fn(function()
+      tell_return(port, cb, tries - 1)
+    end, 1000)
+  end, 5000)
 end
 
 function M.is_open()
@@ -247,10 +240,11 @@ function M.open(port, workspace, session)
     end
     if not ok or not ui_attached() then
       finish()
-      return ok or notify(
-        ("Couldn't reach Dev Container %s to open it"):format(workspace.host or session.unique_host_id),
-        vim.log.levels.ERROR
-      )
+      return ok
+        or notify(
+          ("Couldn't reach Dev Container %s to open it"):format(workspace.host or session.unique_host_id),
+          vim.log.levels.ERROR
+        )
     end
     pcall(session.hide_progress_view_window, session)
     watch(session)

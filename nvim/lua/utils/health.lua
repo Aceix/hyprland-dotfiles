@@ -18,10 +18,6 @@ local tools = {
   { "gh", "GitHub pull requests / issues (octo)" },
   { "ast-grep", "structural search (<leader>sa)" },
   { "copilot-language-server", "Copilot ghost text and next-edit suggestions" },
-  { "claude", "Claude Code (<leader>al)" },
-  { "claude-agent-acp", "CodeCompanion's Claude agent (<leader>aA)" },
-  { "codex-acp", "CodeCompanion's Codex agent (<leader>aA)" },
-  { "gemini", "CodeCompanion's Gemini agent (<leader>aA)" },
 }
 
 local function report(ok, required, msg, advice)
@@ -73,6 +69,31 @@ local function check_tools()
 end
 
 -- utils/deps.lua's tables: what each language's test and debug runs need
+-- Remote development (lua/remote, lua/devcontainer); nothing else needs these
+local remote_tools = {
+  { "ssh", "remote sessions over SSH, Dev Containers" },
+  { "tar", "copying this config to a remote" },
+  { "curl", "installing Neovim on a remote, fetching the DevPod CLI" },
+}
+
+local function check_remote_tools()
+  h.start "Remote tools"
+  local function row(found, name, why)
+    report(found, false, found and name or ("%s not found: %s"):format(name, why))
+  end
+  for _, tool in ipairs(remote_tools) do
+    row(vim.fn.executable(tool[1]) == 1, tool[1], tool[2])
+  end
+  -- The private CLI under data/, PATH, or DevPod.app's (devpod_path, not
+  -- devpod(): that one loads remote-nvim)
+  local ok, devpod = pcall(function()
+    return require("devcontainer.core").devpod_path()
+  end)
+  row(vim.fn.executable(ok and devpod or "devpod") == 1, "devpod", "Dev Containers")
+  local engine = vim.fn.executable "docker" == 1 and "docker" or vim.fn.executable "podman" == 1 and "podman"
+  row(engine, engine or "docker / podman", "Dev Containers (either one is enough)")
+end
+
 local function check_deps()
   local deps = require "utils.deps"
   for title, kind in pairs { ["Test runs"] = deps.test, ["Debug sessions"] = deps.debug } do
@@ -137,6 +158,7 @@ function M.check()
   check_neovim()
   check_modules()
   check_tools()
+  check_remote_tools()
   check_deps()
   check_langs()
   check_state()

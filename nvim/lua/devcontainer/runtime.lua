@@ -5,29 +5,21 @@ local core = require "devcontainer.core"
 local client = require "devcontainer.client"
 local project = require "devcontainer.project"
 
-local M = {}
+local sessions = require "remote.sessions"
 
-local function sessions()
-  local rn = core.rn()
-  return rn and rn.session_provider:get_all_sessions() or {}
-end
+local M = {}
 
 -- Active DevPod sessions plus saved DevPod workspaces, by id
 function M.targets()
-  local rn = core.rn()
-  if not rn then
-    return {}
-  end
   local out, seen = {}, {}
-  for _, session in pairs(sessions()) do
+  for _, session in pairs(sessions.live()) do
     local id = session.unique_host_id
     if session.provider_type == "devpod" and id then
       seen[id] = true
       out[#out + 1] = { id = id, host = session.host, session = session }
     end
   end
-  local saved = rn.session_provider:get_config_provider():get_workspace_config(nil, "devpod") or {}
-  for id, entry in pairs(saved) do
+  for id, entry in pairs(sessions.saved "devpod") do
     if not seen[id] then
       out[#out + 1] = { id = id, host = entry.host, config = entry }
     end
@@ -67,7 +59,12 @@ function M.resolve(id, cb)
     format_item = function(t)
       return ("%s (%s)"):format(t.id, t.session and t.session:is_remote_server_running() and "running" or "saved")
     end,
-  }, cb)
+  }, function(target)
+    -- cancelled: nothing to do, and nothing to report
+    if target then
+      cb(target)
+    end
+  end)
 end
 
 -- Two fixes to remote-nvim's DevPod provider (v0.3.12):
@@ -110,7 +107,7 @@ end
 -- (Re)starts `session`'s workspace; `flag` ("--recreate"/"--reset") rebuilds
 -- its container. The server dies with the container, so a running one is
 -- just disconnected first (DevPod sessions aren't kept alive like SSH ones).
-local function relaunch(session, flag)
+local function restart_workspace(session, flag)
   if client.session() == session then
     client.close { stop = false }
   end
@@ -158,8 +155,10 @@ end
 
 local function confirm_reset(id)
   return vim.fn.confirm(
-    ("Rebuild %s from scratch?\nThe container and its workspace sources are removed and set up again;\n"
-      .. "uncommitted changes in a cloned repository are lost."):format(id),
+    (
+      "Rebuild %s from scratch?\nThe container and its workspace sources are removed and set up again;\n"
+      .. "uncommitted changes in a cloned repository are lost."
+    ):format(id),
     "&Rebuild\n&Cancel",
     2,
     "Warning"
@@ -185,7 +184,7 @@ function M.open(proj, flags)
         return client.open(port, { provider = "devpod", host = session.host }, session)
       end
     end
-    relaunch(session, flag)
+    restart_workspace(session, flag)
   end)
 end
 
@@ -194,7 +193,7 @@ local function session_of(target)
   if target.session then
     return target.session
   end
-  return require("utils.remote").session_for(target.id)
+  return require("remote").session_for(target.id)
 end
 
 function M.rebuild(target, flags)
@@ -207,7 +206,7 @@ function M.rebuild(target, flags)
   end
   local session = session_of(target)
   if session then
-    relaunch(session, flags.reset and "--reset" or "--recreate")
+    restart_workspace(session, flags.reset and "--reset" or "--recreate")
   end
 end
 
@@ -218,14 +217,14 @@ function M.attach(target)
     if session then
       return session:launch_neovim()
     end
-    return require("utils.remote").connect(target.id)
+    return require("remote").connect(target.id)
   end
   client.cancel_idle(session)
   client.open(port, { provider = "devpod", host = target.host }, session)
 end
 
 local function forget_session(session)
-  local all = sessions()
+  local all = sessions.live()
   for id, value in pairs(all) do
     if value == session then
       all[id] = nil
@@ -298,6 +297,10 @@ function M.delete(target)
   -- from DevPod still has its saved entry removed
   core.run(core.devpod_cmd(session, "delete", "--ignore-not-found", target.id), function(out)
     if out.code ~= 0 then
+      -- still there: Stop has to keep working on it
+      if session then
+        session._dc_stopping = nil
+      end
       return core.notify(("Couldn't delete %s: %s"):format(target.id, core.error_text(out)), vim.log.levels.ERROR)
     end
     local rn = core.rn()

@@ -82,7 +82,7 @@ end
 
 map("n", "<C-S-k>", '"_dd', { desc = "Delete Line" })
 map("i", "<C-S-k>", '<Cmd>normal! "_dd<CR>', { desc = "Delete Line" })
-map("x", "<C-S-k>", '<Esc><Cmd>\'<,\'>delete _<CR>', { desc = "Delete Lines" })
+map("x", "<C-S-k>", "<Esc><Cmd>'<,'>delete _<CR>", { desc = "Delete Lines" })
 
 map({ "n", "i" }, "<S-A-Down>", "<Cmd>t.<CR>", { desc = "Copy Line Down" })
 map({ "n", "i" }, "<S-A-Up>", "<Cmd>t-1<CR>", { desc = "Copy Line Up" })
@@ -93,9 +93,7 @@ map("n", "<C-]>", ">>", { desc = "Indent Line" })
 map("x", "<C-]>", ">gv", { desc = "Indent Lines" })
 map("i", "<C-]>", "<C-t>", { desc = "Indent Line" })
 
-map(niv, "<S-A-f>", function()
-  require("conform").format { lsp_fallback = true }
-end, { desc = "Format Document" })
+map(niv, "<S-A-f>", call("conform", "format", { lsp_format = "fallback" }), { desc = "Format Document" })
 
 map("n", "<C-CR>", "o", { desc = "Insert Line Below" })
 map("i", "<C-CR>", "<C-o>o", { desc = "Insert Line Below" })
@@ -146,8 +144,8 @@ for i = 1, 9 do
   end, { desc = ("Go to Editor %d"):format(i) })
 end
 
--- Vim's <C-w> window commands, moved to <leader>w. NvChad's <leader>wa/wr/wl
--- (LSP workspace folders) and <leader>wk/wK (which-key) are left alone.
+-- Vim's <C-w> window commands, moved to <leader>w: <C-w> closes the editor
+-- here. (<leader>wK lists every key.)
 for key, desc in pairs {
   v = "Split vertical",
   s = "Split horizontal",
@@ -157,11 +155,26 @@ for key, desc in pairs {
   x = "Swap with next",
   h = "Go left",
   j = "Go down",
+  k = "Go up",
+  l = "Go right",
 } do
   map("n", "<leader>w" .. key, "<Cmd>wincmd " .. key .. "<CR>", { desc = "Window: " .. desc })
 end
 
-local wk_ok, wk = pcall(require, "which-key")
-if wk_ok then
-  wk.add { { "<leader>w", group = "Windows / Workspace" } }
+-- Resizing. In the side bar, wider / narrower sizes the whole bar (its views
+-- share one width, utils/git_sidebar.lua).
+local STEP = 4
+for lhs, r in pairs {
+  ["+"] = { "+", "Taller" },
+  ["-"] = { "-", "Shorter" },
+  [">"] = { ">", "Wider", 1 },
+  ["<lt>"] = { "<", "Narrower", -1 },
+} do
+  map("n", "<leader>w" .. lhs, function()
+    local sidebar = require "utils.git_sidebar"
+    if r[3] and sidebar.is_sidebar_win(vim.api.nvim_get_current_win()) then
+      return sidebar.set_width(sidebar.width() + r[3] * STEP)
+    end
+    vim.cmd((vim.v.count1 * STEP) .. "wincmd " .. r[1])
+  end, { desc = "Window: " .. r[2] })
 end

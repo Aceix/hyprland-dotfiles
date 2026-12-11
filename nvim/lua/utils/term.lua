@@ -62,8 +62,22 @@ local function index_of(buf)
   return index_in(state.order, buf)
 end
 
+-- There is one pane, and it lives in one tab page. "Open" means open in the
+-- tab page being looked at; asked for from another one, it moves there
+-- (drop_stray) rather than pulling the cursor back to its old tab page.
 function M.is_open()
-  return state.win ~= nil and api.nvim_win_is_valid(state.win)
+  return state.win ~= nil
+    and api.nvim_win_is_valid(state.win)
+    and api.nvim_win_get_tabpage(state.win) == api.nvim_get_current_tabpage()
+end
+
+local function drop_stray()
+  if state.win and api.nvim_win_is_valid(state.win) and not M.is_open() then
+    pcall(api.nvim_win_close, state.win, false)
+  end
+  if not M.is_open() then
+    state.win = nil
+  end
 end
 
 local WINBAR = "%!v:lua.require'utils.term'.winbar()"
@@ -327,6 +341,7 @@ end
 
 local function ensure_pane()
   state.taken_down_by = nil
+  drop_stray()
 
   if M.is_open() then
     return state.win
@@ -381,8 +396,9 @@ local function close_pane(keep_cursor)
   local in_pane = M.is_open() and api.nvim_get_current_win() == state.win
   local target = M.is_open() and (in_pane or not keep_cursor) and pick_code_win() or nil
 
-  if M.is_open() then
-    api.nvim_win_close(state.win, false)
+  -- (refused for a tab page's last window: then the pane stays, and stays ours)
+  if M.is_open() and not pcall(api.nvim_win_close, state.win, false) then
+    return
   end
   state.win = nil
   state.taken_down_by = nil
@@ -494,6 +510,7 @@ function M.adopt(win)
   -- (maximized). Sized only after, when the old tab was below it (a :lopen),
   -- Neovim's first resize came out a row too tall.
   api.nvim_win_set_height(win, pane_height())
+  drop_stray()
   close_pane(true)
   for _, other in ipairs(list_wins()) do
     if other ~= win then
@@ -743,12 +760,14 @@ api.nvim_create_autocmd("WinClosed", {
       return
     end
 
-    -- Note which terminal was on screen: if the pane is going down as a side
-    -- effect of that buffer being deleted, TermClose is about to follow and
-    -- `remove` reopens the pane. A plain `:q` names a buffer no TermClose ever
-    -- arrives for, so nothing is reopened.
+    -- Note which terminal was on screen when the pane is going down as a side
+    -- effect of that buffer being deleted (its shell has exited): TermClose is
+    -- about to follow and `remove` reopens the pane. A plain `:q` leaves the
+    -- shell running, so nothing is noted and nothing reopens, whenever that
+    -- shell exits later.
     local ok, buf = pcall(api.nvim_win_get_buf, win)
-    state.taken_down_by = ok and buf or nil
+    local exited = ok and is_term(buf) and vim.fn.jobwait({ vim.bo[buf].channel }, 0)[1] ~= -1
+    state.taken_down_by = exited and buf or nil
     state.win = nil
   end,
 })
@@ -836,7 +855,7 @@ api.nvim_create_autocmd("WinResized", {
     local layout = ("%s %dx%d %d"):format(table.concat(splits, " "), vim.o.lines, vim.o.columns, vim.o.cmdheight)
     local by_hand = layouts[tab] == layout
     layouts[tab] = layout
-    if not by_hand or state.maximized then
+    if not by_hand or state.maximized or vim.t.maximized then
       return
     end
     for _, win in ipairs(vim.v.event.windows or {}) do

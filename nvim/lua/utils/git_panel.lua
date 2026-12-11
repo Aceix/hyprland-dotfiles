@@ -32,30 +32,14 @@ local sections = {
 
 -- === Helpers ==================================================================
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Git" })
-end
-
--- Never let a credential prompt hang a background git call
-local git_env = { GIT_TERMINAL_PROMPT = "0", GIT_OPTIONAL_LOCKS = "0" }
+local Git = require "utils.git"
+local notify = require "utils.notify" "Git"
+local lines_of = Git.lines
 
 ---@param args string[]
 ---@param cb fun(out: vim.SystemCompleted)
 local function git(args, cb)
-  local cmd = { "git", "--no-pager" }
-  vim.list_extend(cmd, args)
-  vim.system(cmd, { cwd = state.root, text = true, env = git_env }, function(out)
-    vim.schedule(function()
-      cb(out)
-    end)
-  end)
-end
-
-local function lines_of(out)
-  if out.code ~= 0 or not out.stdout then
-    return {}
-  end
-  return vim.split(vim.trim(out.stdout), "\n", { trimempty = true })
+  Git.run(args, { cwd = state.root }, cb)
 end
 
 local function split0(line)
@@ -75,7 +59,7 @@ local function run(args, ok_msg)
     if package.loaded["gitsigns"] then
       require("gitsigns").refresh()
     end
-    require("configs.statusline").refresh_upstream()
+    require("configs.statusline").refresh_upstream(nil, true)
   end)
 end
 
@@ -129,26 +113,36 @@ function fetchers.branches(done)
 end
 
 function fetchers.remotes(done)
-  git({ "for-each-ref", "--sort=refname", "--format=%(refname:short)%00%(committerdate:relative)", "refs/remotes" }, function(out)
-    local items, seen = {}, {}
-    for _, line in ipairs(lines_of(out)) do
-      local ref, date = unpack(split0(line))
-      local remote, branch = ref:match "^([^/]+)/(.+)$"
-      -- refs/remotes/<r>/HEAD shortens to just "<r>"
-      if remote and branch ~= "HEAD" then
-        if not seen[remote] then
-          seen[remote] = true
-          items[#items + 1] = { kind = "remote", name = remote }
+  git(
+    { "for-each-ref", "--sort=refname", "--format=%(refname:short)%00%(committerdate:relative)", "refs/remotes" },
+    function(out)
+      local items, seen = {}, {}
+      for _, line in ipairs(lines_of(out)) do
+        local ref, date = unpack(split0(line))
+        local remote, branch = ref:match "^([^/]+)/(.+)$"
+        -- refs/remotes/<r>/HEAD shortens to just "<r>"
+        if remote and branch ~= "HEAD" then
+          if not seen[remote] then
+            seen[remote] = true
+            items[#items + 1] = { kind = "remote", name = remote }
+          end
+          items[#items + 1] =
+            { kind = "remote_branch", name = ref, remote = remote, branch = branch, date = date, depth = 2 }
         end
-        items[#items + 1] = { kind = "remote_branch", name = ref, remote = remote, branch = branch, date = date, depth = 2 }
       end
+      done(items)
     end
-    done(items)
-  end)
+  )
 end
 
 function fetchers.tags(done)
-  git({ "for-each-ref", "--sort=-creatordate", "--count=50", "--format=%(refname:short)%00%(creatordate:relative)", "refs/tags" }, function(out)
+  git({
+    "for-each-ref",
+    "--sort=-creatordate",
+    "--count=50",
+    "--format=%(refname:short)%00%(creatordate:relative)",
+    "refs/tags",
+  }, function(out)
     local items = {}
     for _, line in ipairs(lines_of(out)) do
       local name, date = unpack(split0(line))
@@ -208,14 +202,12 @@ function fetchers.history(done)
 end
 
 local function fetch_change_count(root)
-  vim.system({ "git", "status", "--porcelain" }, { cwd = root, text = true, env = git_env }, function(out)
+  Git.run({ "status", "--porcelain" }, { cwd = root }, function(out)
     if out.code == 0 then
       local n = #lines_of(out)
       if state.changes[root] ~= n then
         state.changes[root] = n
-        vim.schedule(function()
-          vim.cmd.redrawstatus { bang = true } -- winbars too
-        end)
+        vim.cmd.redrawstatus { bang = true } -- winbars too
       end
     end
   end)
@@ -286,7 +278,11 @@ function M.render()
       if section.id == "history" and state.history_file then
         title = title .. " · " .. vim.fn.fnamemodify(state.history_file, ":t")
       end
-      add((folded and " " or " ") .. title .. " (" .. #items .. ")", { kind = "section", id = section.id }, "GitPanelSection")
+      add(
+        (folded and " " or " ") .. title .. " (" .. #items .. ")",
+        { kind = "section", id = section.id },
+        "GitPanelSection"
+      )
       if not folded then
         for _, item in ipairs(items) do
           local text, right = item_line(item)
@@ -310,7 +306,13 @@ function M.render()
     vim.api.nvim_buf_set_extmark(buf, ns, h[1], 0, { end_row = h[1] + 1, hl_group = h[2], hl_eol = false })
   end
   for _, v in ipairs(virt) do
-    vim.api.nvim_buf_set_extmark(buf, ns, v[1], 0, { virt_text = { { v[2], "GitPanelDim" } }, virt_text_pos = "right_align" })
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      ns,
+      v[1],
+      0,
+      { virt_text = { { v[2], "GitPanelDim" } }, virt_text_pos = "right_align" }
+    )
   end
 end
 
@@ -325,8 +327,13 @@ function M.refresh()
 end
 
 function M.refresh_now()
-  if state.root then
+  -- The count is the badge on the side bar's Source Control tab: with the
+  -- side bar closed nobody sees it, so it waits for the next look (change_count)
+  if state.root and require("utils.git_sidebar").is_open() then
+    state.count_stale = false
     fetch_change_count(state.root)
+  else
+    state.count_stale = true
   end
   if not M.is_visible() then
     return
@@ -366,170 +373,279 @@ end
 local actions = {}
 
 actions.branch = {
-  ["<CR>"] = { "Checkout", function(b)
-    run({ "switch", b.name }, "Switched to " .. b.name)
-  end },
-  c = { "Compare with HEAD", function(b)
-    diffview("HEAD..." .. b.name)
-  end },
-  l = { "Branch history", function(b)
-    vim.cmd("DiffviewFileHistory --range=" .. b.name)
-  end },
-  m = { "Merge into current branch", function(b)
-    confirm("Merge " .. b.name .. " into the current branch?", function()
-      run({ "merge", b.name }, "Merged " .. b.name)
-    end)
-  end },
-  n = { "New branch from here", function(b)
-    input("New branch from " .. b.name .. ": ", "", function(name)
-      run({ "switch", "-c", name, b.name }, "Created " .. name)
-    end)
-  end },
-  r = { "Rename", function(b)
-    input("Rename branch: ", b.name, function(name)
-      run({ "branch", "-m", b.name, name })
-    end)
-  end },
-  p = { "Push (sets upstream)", function(b)
-    local remote = upstream_remote(b)
-    run({ "push", "-u", remote, b.name }, "Pushed " .. b.name .. " to " .. remote)
-  end },
-  d = { "Delete", function(b)
-    vim.ui.select({ "Delete", "Force delete (unmerged)" }, { prompt = "Delete branch " .. b.name .. "?" }, function(choice)
-      if choice then
-        run({ "branch", choice == "Delete" and "-d" or "-D", b.name }, "Deleted " .. b.name)
-      end
-    end)
-  end },
-  o = { "Open on remote", function(b)
-    require("utils.git_host").browse { what = "branch", branch = b.name }
-  end },
+  ["<CR>"] = {
+    "Checkout",
+    function(b)
+      run({ "switch", b.name }, "Switched to " .. b.name)
+    end,
+  },
+  c = {
+    "Compare with HEAD",
+    function(b)
+      diffview("HEAD..." .. b.name)
+    end,
+  },
+  l = {
+    "Branch history",
+    function(b)
+      vim.cmd("DiffviewFileHistory --range=" .. b.name)
+    end,
+  },
+  m = {
+    "Merge into current branch",
+    function(b)
+      confirm("Merge " .. b.name .. " into the current branch?", function()
+        run({ "merge", b.name }, "Merged " .. b.name)
+      end)
+    end,
+  },
+  n = {
+    "New branch from here",
+    function(b)
+      input("New branch from " .. b.name .. ": ", "", function(name)
+        run({ "switch", "-c", name, b.name }, "Created " .. name)
+      end)
+    end,
+  },
+  r = {
+    "Rename",
+    function(b)
+      input("Rename branch: ", b.name, function(name)
+        run { "branch", "-m", b.name, name }
+      end)
+    end,
+  },
+  p = {
+    "Push (sets upstream)",
+    function(b)
+      local remote = upstream_remote(b)
+      run({ "push", "-u", remote, b.name }, "Pushed " .. b.name .. " to " .. remote)
+    end,
+  },
+  d = {
+    "Delete",
+    function(b)
+      vim.ui.select(
+        { "Delete", "Force delete (unmerged)" },
+        { prompt = "Delete branch " .. b.name .. "?" },
+        function(choice)
+          if choice then
+            run({ "branch", choice == "Delete" and "-d" or "-D", b.name }, "Deleted " .. b.name)
+          end
+        end
+      )
+    end,
+  },
+  o = {
+    "Open on remote",
+    function(b)
+      require("utils.git_host").browse { what = "branch", branch = b.name }
+    end,
+  },
 }
 
 actions.remote = {
-  f = { "Fetch", function(r)
-    run({ "fetch", "--prune", r.name }, "Fetched " .. r.name)
-  end },
-  o = { "Open on remote", function()
-    require("utils.git_host").browse { what = "repo" }
-  end },
+  f = {
+    "Fetch",
+    function(r)
+      run({ "fetch", "--prune", r.name }, "Fetched " .. r.name)
+    end,
+  },
+  o = {
+    "Open on remote",
+    function()
+      require("utils.git_host").browse { what = "repo" }
+    end,
+  },
 }
 
 actions.remote_branch = {
-  ["<CR>"] = { "Checkout (tracking)", function(r)
-    for _, b in ipairs(state.data.branches or {}) do
-      if b.name == r.branch then
-        return run({ "switch", r.branch }, "Switched to " .. r.branch)
+  ["<CR>"] = {
+    "Checkout (tracking)",
+    function(r)
+      for _, b in ipairs(state.data.branches or {}) do
+        if b.name == r.branch then
+          return run({ "switch", r.branch }, "Switched to " .. r.branch)
+        end
       end
-    end
-    run({ "switch", "--track", r.name }, "Switched to new branch " .. r.branch)
-  end },
-  c = { "Compare with HEAD", function(r)
-    diffview("HEAD..." .. r.name)
-  end },
-  l = { "Branch history", function(r)
-    vim.cmd("DiffviewFileHistory --range=" .. r.name)
-  end },
-  m = { "Merge into current branch", function(r)
-    confirm("Merge " .. r.name .. " into the current branch?", function()
-      run({ "merge", r.name }, "Merged " .. r.name)
-    end)
-  end },
-  d = { "Delete on remote", function(r)
-    confirm("Delete " .. r.branch .. " on " .. r.remote .. "?", function()
-      run({ "push", r.remote, "--delete", r.branch }, "Deleted " .. r.name)
-    end)
-  end },
-  o = { "Open on remote", function(r)
-    require("utils.git_host").browse { what = "branch", branch = r.branch }
-  end },
+      run({ "switch", "--track", r.name }, "Switched to new branch " .. r.branch)
+    end,
+  },
+  c = {
+    "Compare with HEAD",
+    function(r)
+      diffview("HEAD..." .. r.name)
+    end,
+  },
+  l = {
+    "Branch history",
+    function(r)
+      vim.cmd("DiffviewFileHistory --range=" .. r.name)
+    end,
+  },
+  m = {
+    "Merge into current branch",
+    function(r)
+      confirm("Merge " .. r.name .. " into the current branch?", function()
+        run({ "merge", r.name }, "Merged " .. r.name)
+      end)
+    end,
+  },
+  d = {
+    "Delete on remote",
+    function(r)
+      confirm("Delete " .. r.branch .. " on " .. r.remote .. "?", function()
+        run({ "push", r.remote, "--delete", r.branch }, "Deleted " .. r.name)
+      end)
+    end,
+  },
+  o = {
+    "Open on remote",
+    function(r)
+      require("utils.git_host").browse { what = "branch", branch = r.branch }
+    end,
+  },
 }
 
 actions.tag = {
-  ["<CR>"] = { "Checkout (detached)", function(t)
-    run({ "switch", "--detach", t.name }, "Checked out " .. t.name)
-  end },
-  c = { "Compare with HEAD", function(t)
-    diffview(t.name .. "..HEAD")
-  end },
-  p = { "Push tag", function(t)
-    run({ "push", upstream_remote(current_branch()), t.name }, "Pushed " .. t.name)
-  end },
-  d = { "Delete (local)", function(t)
-    confirm("Delete tag " .. t.name .. "?", function()
-      run({ "tag", "-d", t.name })
-    end)
-  end },
+  ["<CR>"] = {
+    "Checkout (detached)",
+    function(t)
+      run({ "switch", "--detach", t.name }, "Checked out " .. t.name)
+    end,
+  },
+  c = {
+    "Compare with HEAD",
+    function(t)
+      diffview(t.name .. "..HEAD")
+    end,
+  },
+  p = {
+    "Push tag",
+    function(t)
+      run({ "push", upstream_remote(current_branch()), t.name }, "Pushed " .. t.name)
+    end,
+  },
+  d = {
+    "Delete (local)",
+    function(t)
+      confirm("Delete tag " .. t.name .. "?", function()
+        run { "tag", "-d", t.name }
+      end)
+    end,
+  },
 }
 
 actions.stash = {
-  ["<CR>"] = { "Show changes", function(s)
-    diffview(s.name .. "^!")
-  end },
-  a = { "Apply", function(s)
-    run({ "stash", "apply", s.name }, "Applied " .. s.name)
-  end },
-  P = { "Pop", function(s)
-    run({ "stash", "pop", s.name }, "Popped " .. s.name)
-  end },
-  d = { "Drop", function(s)
-    confirm("Drop " .. s.name .. "?", function()
-      run({ "stash", "drop", s.name })
-    end)
-  end },
+  ["<CR>"] = {
+    "Show changes",
+    function(s)
+      diffview(s.name .. "^!")
+    end,
+  },
+  a = {
+    "Apply",
+    function(s)
+      run({ "stash", "apply", s.name }, "Applied " .. s.name)
+    end,
+  },
+  P = {
+    "Pop",
+    function(s)
+      run({ "stash", "pop", s.name }, "Popped " .. s.name)
+    end,
+  },
+  d = {
+    "Drop",
+    function(s)
+      confirm("Drop " .. s.name .. "?", function()
+        run { "stash", "drop", s.name }
+      end)
+    end,
+  },
 }
 
 actions.worktree = {
-  ["<CR>"] = { "Switch to (tab-local cwd)", function(w)
-    vim.cmd.tcd(vim.fn.fnameescape(w.path))
-    notify("cwd → " .. w.path)
-    M.refresh()
-  end },
+  ["<CR>"] = {
+    "Switch to (tab-local cwd)",
+    function(w)
+      vim.cmd.tcd(vim.fn.fnameescape(w.path))
+      notify("cwd → " .. w.path)
+      M.refresh()
+    end,
+  },
 }
 
 actions.commit = {
-  ["<CR>"] = { "Show commit (this file)", function(c)
-    diffview(c.sha .. "^! -- " .. vim.fn.fnameescape(c.file))
-  end },
-  C = { "Show commit (all files)", function(c)
-    diffview(c.sha .. "^!")
-  end },
-  l = { "Full file history", function(c)
-    vim.cmd("DiffviewFileHistory " .. vim.fn.fnameescape(c.file))
-  end },
-  y = { "Copy SHA", function(c)
-    vim.fn.setreg("+", c.sha)
-    notify("Copied " .. c.sha)
-  end },
-  o = { "Open commit on remote", function(c)
-    require("utils.git_host").browse { what = "commit", commit = c.sha }
-  end },
+  ["<CR>"] = {
+    "Show commit (this file)",
+    function(c)
+      diffview(c.sha .. "^! -- " .. vim.fn.fnameescape(c.file))
+    end,
+  },
+  C = {
+    "Show commit (all files)",
+    function(c)
+      diffview(c.sha .. "^!")
+    end,
+  },
+  l = {
+    "Full file history",
+    function(c)
+      vim.cmd("DiffviewFileHistory " .. vim.fn.fnameescape(c.file))
+    end,
+  },
+  y = {
+    "Copy SHA",
+    function(c)
+      vim.fn.setreg("+", c.sha)
+      notify("Copied " .. c.sha)
+    end,
+  },
+  o = {
+    "Open commit on remote",
+    function(c)
+      require("utils.git_host").browse { what = "commit", commit = c.sha }
+    end,
+  },
 }
 
 actions.section = {
-  ["<CR>"] = { "Fold / unfold", function(s)
-    state.folded[s.id] = not state.folded[s.id]
-    M.render()
-  end },
-  n = { "New branch (branches)", function(s)
-    if s.id == "branches" then
-      input("New branch from HEAD: ", "", function(name)
-        run({ "switch", "-c", name }, "Created " .. name)
-      end)
-    end
-  end },
-  f = { "Fetch all (remotes)", function(s)
-    if s.id == "remotes" then
-      run({ "fetch", "--all", "--prune" }, "Fetched all remotes")
-    end
-  end },
-  s = { "Stash changes (stashes)", function(s)
-    if s.id == "stashes" then
-      input("Stash message: ", "", function(msg)
-        run({ "stash", "push", "--include-untracked", "-m", msg }, "Stashed")
-      end)
-    end
-  end },
+  ["<CR>"] = {
+    "Fold / unfold",
+    function(s)
+      state.folded[s.id] = not state.folded[s.id]
+      M.render()
+    end,
+  },
+  n = {
+    "New branch (branches)",
+    function(s)
+      if s.id == "branches" then
+        input("New branch from HEAD: ", "", function(name)
+          run({ "switch", "-c", name }, "Created " .. name)
+        end)
+      end
+    end,
+  },
+  f = {
+    "Fetch all (remotes)",
+    function(s)
+      if s.id == "remotes" then
+        run({ "fetch", "--all", "--prune" }, "Fetched all remotes")
+      end
+    end,
+  },
+  s = {
+    "Stash changes (stashes)",
+    function(s)
+      if s.id == "stashes" then
+        input("Stash message: ", "", function(msg)
+          run({ "stash", "push", "--include-untracked", "-m", msg }, "Stashed")
+        end)
+      end
+    end,
+  },
 }
 actions.section["<Tab>"] = actions.section["<CR>"]
 
@@ -630,7 +746,11 @@ end
 -- Changed-file count for the sidebar tab badge, kept fresh even while the
 -- panel is hidden (refresh_now always updates it).
 function M.change_count()
-  local root = state.root or vim.fs.root(vim.uv.cwd(), ".git")
+  if state.count_stale then
+    state.count_stale = false
+    M.refresh()
+  end
+  local root = state.root or Git.dir_root()
   return root and state.changes[root] or 0
 end
 
@@ -655,7 +775,7 @@ function M.setup()
       end
       state.file_buf = ev.buf
       -- File History follows the editor; switching repos re-roots the panel
-      local root = require("configs.statusline").git_root(ev.buf)
+      local root = require("utils.git").buf_root(ev.buf)
       if root and root ~= state.root then
         state.root = root
         state.data = {}

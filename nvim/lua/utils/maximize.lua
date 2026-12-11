@@ -6,11 +6,7 @@
 local M = {}
 
 -- This tab page's windows, floats left out
-local function normal_wins()
-  return vim.tbl_filter(function(win)
-    return vim.api.nvim_win_get_config(win).relative == ""
-  end, vim.api.nvim_tabpage_list_wins(0))
-end
+local normal_wins = require("utils.win").tab_wins
 
 function M.maximize()
   local normal = normal_wins()
@@ -24,7 +20,22 @@ function M.maximize()
     autoresize = require("utils.autoresize").enabled,
   }
   -- auto-resize would regrow whichever split is entered next
-  require("utils.autoresize").enabled = false
+  local autoresize = require "utils.autoresize"
+  local was_enabled = autoresize.enabled
+  autoresize.enabled = false
+  -- A maximized tab page closed without restoring must not leave it off
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = vim.api.nvim_create_augroup("Maximize", { clear = true }),
+    callback = function()
+      for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        if vim.t[tab].maximized then
+          return
+        end
+      end
+      autoresize.enabled = was_enabled
+      return true
+    end,
+  })
 
   local fixed = {}
   for _, win in ipairs(normal) do

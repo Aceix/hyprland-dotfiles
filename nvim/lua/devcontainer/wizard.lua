@@ -14,9 +14,11 @@ local SKIP = { ["devcontainer-template.json"] = true, ["README.md"] = true, ["NO
 
 -- ${templateOption:<id>} → its value, in any template file
 function M.substitute(text, values)
-  return (text:gsub("%${templateOption:([%w_%-]+)}", function(id)
-    return values[id] ~= nil and tostring(values[id]) or ""
-  end))
+  return (
+    text:gsub("%${templateOption:([%w_%-]+)}", function(id)
+      return values[id] ~= nil and tostring(values[id]) or ""
+    end)
+  )
 end
 
 -- Template files and where they go: as listed, but a named config's
@@ -367,7 +369,7 @@ function M.run()
     ("%s already has a configuration"):format(vim.fs.basename(root)),
     nil,
     function(how)
-      with_template(how:find("^Add") and true or nil)
+      with_template(how:find "^Add" and true or nil)
     end
   )
 end

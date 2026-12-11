@@ -1,5 +1,5 @@
 -- Manual formatting only (<leader>cf in mappings.lua). Filetypes not listed
--- here (java, xml, wat, ...) fall back to their LSP via `lsp_fallback`.
+-- here (java, xml, wat, ...) fall back to their LSP via `lsp_format = "fallback"`.
 local prettier = { "prettierd", "prettier", stop_after_first = true }
 
 local options = {

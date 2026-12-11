@@ -32,40 +32,73 @@ local function has_signs(win)
   return vim.wo[win].signcolumn ~= "no"
 end
 
--- Highest ranked sign on `row` for each lane: `{ text, hl }` or nil
-local function line_signs(buf, row)
-  local marks = vim.api.nvim_buf_get_extmarks(buf, -1, { row, 0 }, { row, -1 }, { details = true, type = "sign" })
-  local glyph, bar, glyph_rank, best_bar = nil, nil, -1, -1
+-- Signs are read once per stretch of lines per redraw, not once per line:
+-- buf -> row -> { glyph = { text, hl }?, bar = { text, hl }? }. Emptied when a
+-- redraw starts (the decoration provider in setup), so it is never stale.
+local cache = {}
+local NONE = {}
+
+local function read_signs(buf, first, last, rows)
+  for row = first, last do
+    rows[row] = NONE
+  end
+  local marks = vim.api.nvim_buf_get_extmarks(buf, -1, { first, 0 }, { last, -1 }, { details = true, type = "sign" })
   for _, m in ipairs(marks) do
     local d = m[4]
     local hl = d.sign_hl_group or ""
     local text = d.sign_text
     if text then
+      local e = rows[m[2]]
+      if e == NONE or e == nil then
+        e = { glyph_rank = -1, bar_rank = -1 }
+        rows[m[2]] = e
+      end
       local rank = bar_rank_of(hl)
       if rank then
-        if rank > best_bar then
-          bar, best_bar = { text, hl }, rank
+        if rank > e.bar_rank then
+          e.bar, e.bar_rank = { text, hl }, rank
         end
       else
         -- dap's signs are legacy ones named Dap*; rank them above the rest
         local r = (d.priority or 0) + ((d.sign_name or ""):find "^Dap" and 1e6 or 0)
-        if r > glyph_rank then
-          glyph, glyph_rank = { text, hl }, r
+        if r > e.glyph_rank then
+          e.glyph, e.glyph_rank = { text, hl }, r
         end
       end
     end
   end
-  return glyph, bar
 end
 
--- `text` padded/cut to `width` cells, in `hl`
+-- Highest ranked sign on `row` for each lane: `{ text, hl }` or nil
+local function line_signs(win, buf, row)
+  local rows = cache[buf]
+  if not rows then
+    rows = {}
+    cache[buf] = rows
+  end
+  if rows[row] == nil then
+    -- lines are drawn top to bottom: read a window's worth from here on
+    read_signs(buf, row, row + vim.api.nvim_win_get_height(win), rows)
+  end
+  local e = rows[row]
+  return e.glyph, e.bar
+end
+
+-- `text` padded/cut to `width` cells, in `hl` (formatted once per sign look)
+local cells = {}
 local function cell(sign, width)
   if not sign then
     return string.rep(" ", width)
   end
-  local text = vim.fn.strcharpart(vim.trim(sign[1]), 0, width)
-  text = text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
-  return "%#" .. sign[2] .. "#" .. text:gsub("%%", "%%%%") .. "%*"
+  local key = sign[1] .. "\0" .. sign[2] .. width
+  local out = cells[key]
+  if not out then
+    local text = vim.fn.strcharpart(vim.trim(sign[1]), 0, width)
+    text = text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
+    out = "%#" .. sign[2] .. "#" .. text:gsub("%%", "%%%%") .. "%*"
+    cells[key] = out
+  end
+  return out
 end
 
 --- The whole column for v:lnum of the window being drawn.
@@ -77,7 +110,7 @@ function M.render()
   end
   local glyph, bar
   if vim.v.virtnum >= 0 then
-    glyph, bar = line_signs(vim.api.nvim_win_get_buf(win), vim.v.lnum - 1)
+    glyph, bar = line_signs(win, vim.api.nvim_win_get_buf(win), vim.v.lnum - 1)
     if vim.v.virtnum > 0 then
       glyph = nil -- wrapped line: the bar carries on, the icon doesn't
     end
@@ -108,6 +141,13 @@ function M.lane_at(win, wincol)
 end
 
 function M.setup()
+  vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace "statuscolumn_cache", {
+    on_start = function()
+      if next(cache) then
+        cache = {}
+      end
+    end,
+  })
   vim.o.statuscolumn = "%{%v:lua.require'utils.statuscolumn'.render()%}"
   fold.setup()
 end

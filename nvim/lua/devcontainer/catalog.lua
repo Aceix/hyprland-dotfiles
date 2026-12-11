@@ -53,7 +53,10 @@ local function pull(repo, dest, cb)
     end
     local auth = "Authorization: Bearer " .. tok
     curl({
-      "-H", auth, "-H", "Accept: application/vnd.oci.image.manifest.v1+json",
+      "-H",
+      auth,
+      "-H",
+      "Accept: application/vnd.oci.image.manifest.v1+json",
       ("%s/v2/%s/manifests/latest"):format(REGISTRY, repo),
     }, function(m)
       local ok2, manifest = pcall(vim.json.decode, m.stdout or "")

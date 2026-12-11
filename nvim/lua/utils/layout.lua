@@ -100,15 +100,15 @@ local DAP_SIDE = { dapui_scopes = true, dapui_watches = true, dapui_stacks = tru
 
 -- dap-ui's open layouts (its side bar first is "vertical", the strip "horizontal")
 local function dap_layouts()
+  -- (only once dap-ui is loaded: asking for its module would load it)
+  if not package.loaded["dapui"] then
+    return {}
+  end
   local ok, windows = pcall(require, "dapui.windows")
-  return ok and package.loaded["dapui"] and windows.layouts or {}
+  return ok and windows.layouts or {}
 end
 
-local function splits()
-  return vim.tbl_filter(function(win)
-    return api.nvim_win_get_config(win).relative == ""
-  end, api.nvim_tabpage_list_wins(0))
-end
+local splits = require("utils.win").tab_wins
 
 local function is_side(win)
   return DAP_SIDE[vim.bo[api.nvim_win_get_buf(win)].filetype] or require("utils.git_sidebar").is_sidebar_win(win)

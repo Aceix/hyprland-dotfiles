@@ -10,7 +10,6 @@ local timers = {} ---@type table<integer, uv.uv_timer_t>
 local skip_ft = {
   NvimTree = true,
   trouble = true,
-  codecompanion = true,
   qf = true,
   help = true,
   lazy = true,
@@ -74,9 +73,13 @@ local function request_debounced(buf)
   local t = timers[buf] or vim.uv.new_timer()
   timers[buf] = t
   t:stop()
-  t:start(300, 0, vim.schedule_wrap(function()
-    request(buf)
-  end))
+  t:start(
+    300,
+    0,
+    vim.schedule_wrap(function()
+      request(buf)
+    end)
+  )
 end
 
 local function contains(range, line, col)
@@ -126,7 +129,11 @@ function M.update()
     parts[#parts + 1] = icon(s.kind) .. s.name:gsub("%%", "%%%%")
   end
 
-  vim.wo[win].winbar = " " .. table.concat(parts, sep)
+  -- (set only when it changed: every write is an option change and a redraw)
+  local bar = " " .. table.concat(parts, sep)
+  if vim.wo[win].winbar ~= bar then
+    vim.wo[win].winbar = bar
+  end
 end
 
 function M.setup()

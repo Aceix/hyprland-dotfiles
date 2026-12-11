@@ -45,6 +45,7 @@ function M.show()
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
+  vim.bo[buf].bufhidden = "wipe"
   for _, row in ipairs(titles) do
     vim.hl.range(buf, vim.api.nvim_create_namespace "messages_box", "Title", { row, 0 }, { row, -1 })
   end

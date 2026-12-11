@@ -1,9 +1,6 @@
-local remote = require "utils.remote"
-
--- :RemoteForward <port> / :RemoteForwardStop [port] (utils/port_forward.lua).
--- Defined when the spec loads, not when the plugin does, so they also exist
--- on the remote server, where you type them.
-require("utils.port_forward").setup()
+-- remote-nvim's options. Read when the plugin loads (plugins/remote-nvim.lua),
+-- not at startup: it looks for DevPod and stats the data directory.
+local remote = require "remote"
 
 return {
   devpod = {
@@ -31,7 +28,7 @@ return {
       -- * neotest-java's JUnit runner jar (from :NeotestJava setup)
       -- * treesitter parsers (site/), built on Linux: they need only glibc
       --   2.14, so most Linux remotes load them without building anything.
-      --   Left out for remotes on another OS/CPU (utils/remote.lua); the
+      --   Left out for remotes on another OS/CPU (remote/sync.lua); the
       --   remote fixes up the rest (utils/ts_parsers.lua).
       data = (function()
         local base = vim.fn.stdpath "data"
@@ -49,4 +46,3 @@ return {
 
   client_callback = remote.open_client,
 }
-

@@ -28,8 +28,8 @@ return function()
   -- Java goes through nvim-jdtls instead.
   local mason_dap = require "mason-nvim-dap"
   mason_dap.setup {
-    ensure_installed = { "delve", "python" },
-    automatic_installation = false, -- mason-tool-installer owns installs
+    -- (installs are configs/mason-tool-installer.lua's job: delve, debugpy)
+    automatic_installation = false,
     handlers = {
       mason_dap.default_setup,
       dart = function() end,

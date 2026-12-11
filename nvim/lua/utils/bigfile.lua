@@ -3,6 +3,9 @@
 -- indent guides, the minimap and the rest, so they stay instant. Everything
 -- else that should stay out of them checks `vim.b[buf].bigfile`
 -- (utils/breadcrumbs.lua, plugins/treesitter-context.lua, ...).
+-- (Not Snacks.bigfile: it compares the path as typed with the buffer's
+-- resolved name, so a file reached through a symlink, anything under /tmp or
+-- /var on macOS, is never detected; it also swaps the filetype for `bigfile`.)
 local M = {}
 
 local max_size = 1.5 * 1024 * 1024

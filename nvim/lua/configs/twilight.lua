@@ -27,11 +27,44 @@ local function set(words)
 end
 
 local BLOCK = set {
-  "function", "func", "method", "constructor", "lambda", "closure",
-  "class", "struct", "enum", "interface", "trait", "impl", "module", "namespace",
-  "if", "unless", "for", "while", "until", "loop", "repeat", "do", "with",
-  "try", "catch", "except", "switch", "select", "match", "when", "case",
-  "table", "object", "array", "dictionary", "list", "element", "fragment",
+  "function",
+  "func",
+  "method",
+  "constructor",
+  "lambda",
+  "closure",
+  "class",
+  "struct",
+  "enum",
+  "interface",
+  "trait",
+  "impl",
+  "module",
+  "namespace",
+  "if",
+  "unless",
+  "for",
+  "while",
+  "until",
+  "loop",
+  "repeat",
+  "do",
+  "with",
+  "try",
+  "catch",
+  "except",
+  "switch",
+  "select",
+  "match",
+  "when",
+  "case",
+  "table",
+  "object",
+  "array",
+  "dictionary",
+  "list",
+  "element",
+  "fragment",
 }
 -- ...and none of these: a function_call, parameter list or JSX opening tag
 -- over several lines isn't a block (the tag's element is)
@@ -241,7 +274,9 @@ return function(_, opts)
       end
     end,
   })
+  local group = api.nvim_create_augroup("TwilightMarks", { clear = true })
   api.nvim_create_autocmd("BufWipeout", {
+    group = group,
     callback = function(ev)
       saved[ev.buf] = nil
     end,
@@ -249,6 +284,7 @@ return function(_, opts)
   -- Twilight only updates on cursor moves, so v or <Esc> alone would leave the
   -- lit lines stale
   api.nvim_create_autocmd("ModeChanged", {
+    group = group,
     callback = function()
       local ev = vim.v.event
       if view.enabled and is_visual(ev.old_mode) ~= is_visual(ev.new_mode) then

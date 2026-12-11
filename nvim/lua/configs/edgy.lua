@@ -37,16 +37,15 @@ return {
     ["q"] = false,
     ["<c-q>"] = false,
     ["Q"] = false,
-    -- edgy's own width keys only size the current window, lost on the next
-    -- view switch; resize the shared side bar width instead
-    ["<c-w>>"] = function()
-      local sidebar = require "utils.git_sidebar"
-      sidebar.set_width(sidebar.width() + 2)
-    end,
-    ["<c-w><lt>"] = function()
-      local sidebar = require "utils.git_sidebar"
-      sidebar.set_width(sidebar.width() - 2)
-    end,
+    -- edgy's <c-w> resize keys are off: its width keys only size the current
+    -- window (lost on the next view switch), and any buffer-local <c-w>… key
+    -- makes <C-w> (close, vscode_keys.lua) wait 'timeoutlen' in the side bar.
+    -- <leader>w> / <leader>w< resize the shared side bar width instead.
+    ["<c-w>>"] = false,
+    ["<c-w><lt>"] = false,
+    ["<c-w>+"] = false,
+    ["<c-w>-"] = false,
+    ["<c-w>="] = false,
   },
 
   left = {

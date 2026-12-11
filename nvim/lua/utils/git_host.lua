@@ -8,9 +8,7 @@
 
 local M = {}
 
-local function notify(msg, level)
-  vim.notify(msg, level or vim.log.levels.INFO, { title = "Git" })
-end
+local notify = require "utils.notify" "Git"
 
 -- snacks only knows github.com / gitlab.com / bitbucket.org by name; these
 -- also cover self-hosted GitLab, GitHub Enterprise and Bitbucket hosts.
@@ -40,7 +38,11 @@ url_patterns["bitbucket%.org"] = url_patterns.bitbucket
 -- Per-host paths for the Pull Requests / Issues fallbacks
 local web = {
   github = { prs = "/pulls", issues = "/issues", new_pr = "/compare/%s?expand=1" },
-  gitlab = { prs = "/-/merge_requests", issues = "/-/issues", new_pr = "/-/merge_requests/new?merge_request[source_branch]=%s" },
+  gitlab = {
+    prs = "/-/merge_requests",
+    issues = "/-/issues",
+    new_pr = "/-/merge_requests/new?merge_request[source_branch]=%s",
+  },
   bitbucket = { prs = "/pull-requests", issues = "/issues", new_pr = "/pull-requests/new?source=%s" },
 }
 
@@ -48,11 +50,14 @@ local function root()
   return require("utils.git_sidebar").root()
 end
 
+-- Local lookups only (remote names, the branch), answered in milliseconds,
+-- so these wait for git; the timeout is for a repo on a stalled mount
 local function git_out(args)
   local cmd = { "git", "-C", root() or vim.uv.cwd() }
   vim.list_extend(cmd, args)
-  local out = vim.system(cmd, { text = true }):wait()
-  return out.code == 0 and vim.trim(out.stdout or "") or nil
+  local ok, proc = pcall(vim.system, cmd, { text = true })
+  local out = ok and proc:wait(2000)
+  return out and out.code == 0 and vim.trim(out.stdout or "") or nil
 end
 
 -- The repo's web URL from its push/fetch remote (origin, else the first one)
@@ -78,7 +83,7 @@ function M.kind()
 end
 
 function M.open_url(url, copy)
-  if copy or require("utils.remote").is_remote then
+  if copy or require("remote").is_remote then
     pcall(vim.fn.setreg, "+", url)
     notify("Copied: " .. url)
   else
@@ -130,27 +135,24 @@ function M.sync()
   if not cwd then
     return notify("Not inside a git repository", vim.log.levels.WARN)
   end
-  local env = { GIT_TERMINAL_PROMPT = "0" }
-  local function after(step, out, next_step)
-    vim.schedule(function()
-      if out.code ~= 0 then
-        notify(step .. " failed:\n" .. vim.trim(out.stderr ~= "" and out.stderr or out.stdout or ""), vim.log.levels.ERROR)
-      elseif next_step then
-        next_step()
-      else
-        notify "Synced with remote"
-        require("configs.statusline").refresh_upstream()
-        vim.api.nvim_exec_autocmds("User", { pattern = "GitAutoFetch", modeline = false })
-      end
-    end)
+  local git = require "utils.git"
+  local opts = { cwd = cwd, timeout = 120000 }
+  local function failed(step, out)
+    notify(step .. " failed:\n" .. require("utils.proc").error_text(out), vim.log.levels.ERROR)
   end
 
   notify "Syncing…"
-  vim.system({ "git", "pull", "--rebase", "--autostash" }, { cwd = cwd, text = true, env = env }, function(pull)
-    after("Pull", pull, function()
-      vim.system({ "git", "push" }, { cwd = cwd, text = true, env = env }, function(push)
-        after("Push", push)
-      end)
+  git.run({ "pull", "--rebase", "--autostash" }, opts, function(pull)
+    if pull.code ~= 0 then
+      return failed("Pull", pull)
+    end
+    git.run({ "push" }, opts, function(push)
+      if push.code ~= 0 then
+        return failed("Push", push)
+      end
+      notify "Synced with remote"
+      require("configs.statusline").refresh_upstream(nil, true)
+      vim.api.nvim_exec_autocmds("User", { pattern = "GitAutoFetch", modeline = false })
     end)
   end)
 end

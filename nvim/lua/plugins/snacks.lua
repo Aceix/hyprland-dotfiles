@@ -17,7 +17,7 @@ return {
         -- The current block's guide slides in as the cursor moves between
         -- blocks, and is drawn as an outline (╭─ │ ╰─>) pointing at the
         -- block's first line; <leader>ub switches back to the plain guide
-        -- (utils/block_outline.lua)
+        -- (configs/toggles.lua)
         animate = { duration = { step = 15, total = 250 } },
         chunk = {
           enabled = true,

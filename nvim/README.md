@@ -1,6 +1,6 @@
 # Neovim config
 
-A VS Code-like Neovim setup built on NvChad: language servers, debugging, tests, git, AI, remote work.
+A VS Code-like Neovim setup built on NvChad: language servers, debugging, tests, git, Copilot suggestions, remote work.
 
 Setup takes about 5 minutes and three commands.
 
@@ -70,12 +70,11 @@ Do these only if you want the feature.
 | Feature | What to do |
 |---|---|
 | Copilot ghost text and next-edit suggestions | Run `:LspCopilotSignIn` once |
-| Claude Code inside Neovim (`<leader>al`) | Install the `claude` CLI |
-| AI agent chat (`<leader>aA`) | Install `claude-agent-acp`, `codex-acp` or `gemini` |
 | Jupyter REPL (`<leader>N`) | Run `:MoltenSetup` once (needs `python3`) |
 | Go, Python, Java, Flutter, PHP, Rust tests and debugging | Install that language's toolchain; `:checkhealth utils` lists what is missing |
 | Image previews | `brew install imagemagick` |
 | GitHub pull requests and issues | `brew install gh` |
+| Colours that follow your wallpaper | See "Wallpaper colours (matugen)" below |
 
 PHP, Rust, shell, Docker and SQL tooling installs itself the first time you open a file of that type. The first open takes up to a minute; after that it is instant.
 
@@ -87,12 +86,14 @@ The leader key is `Space`. Press it and wait: a menu shows every shortcut.
 |---|---|
 | `Space Space` | Find a file |
 | `Space f g` | Search text in the project |
+| `Space f p` | Switch to another project |
 | `Ctrl+b` | Toggle the file explorer |
 | ``Ctrl+` `` | Toggle the terminal |
 | `Space c a` | Code actions |
 | `Space c r` | Rename a symbol |
 | `Space c f` | Format the file |
 | `Space g g` | Source control |
+| `Space w` | Window commands (split, move, resize); `Ctrl+w` closes the editor |
 | `Space u` | On/off switches (format on save, inline diagnostics, and so on) |
 
 ## Changing the config
@@ -101,7 +102,39 @@ The leader key is `Space`. Press it and wait: a menu shows every shortcut.
 - Add a plugin: one file in `lua/plugins/`.
 - Add a language: one file in `lua/langs/` plus one line in `lua/langs/init.lua`.
 - Add an on/off switch: one entry in `lua/configs/toggles.lua`.
+- Name a key group in the `Space` menu: one line in `lua/plugins/which-key.lua`.
 - After any change, run `tests/smoke.sh`.
+
+Shared helpers live in `lua/utils/`. Use them instead of writing the same thing again:
+
+| Need | Use |
+|---|---|
+| Run a command in the background | `utils/proc.lua` (`run`) |
+| Run git, find a file's repository | `utils/git.lua` (`run`, `buf_root`, `dir_root`) |
+| Read or write a file or JSON | `utils/fs.lua` |
+| Show a message with a title | `utils/notify.lua` |
+| List windows, find one by filetype, close one safely | `utils/win.lua` |
+| A key that loads its module only when pressed | `utils/call.lua` |
+
+Remote work (SSH and Dev Containers) is in `lua/remote/` and `lua/devcontainer/`.
+
+## Wallpaper colours (matugen)
+
+Optional. [matugen](https://github.com/InioX/matugen) can generate the editor's colours from your wallpaper.
+
+1. Install `matugen`.
+2. Add this to `~/.config/matugen/config.toml`:
+
+   ```toml
+   [templates.nvim]
+   input_path = "~/.config/nvim/extras/matugen/nvim-base46.lua"
+   output_path = "~/.config/nvim/lua/themes/matugen.lua"
+   post_hook = "pkill -USR1 nvim"
+   ```
+
+3. Run matugen as usual (for example `matugen image <wallpaper>`).
+
+Every open Neovim repaints at once. While `lua/themes/matugen.lua` exists it is the theme; delete that file to go back to the theme set in `lua/chadrc.lua`.
 
 ## If something goes wrong
 

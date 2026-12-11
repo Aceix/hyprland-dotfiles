@@ -6,7 +6,6 @@ return {
     -- Required by neotest core
     "nvim-neotest/nvim-nio",
     "nvim-lua/plenary.nvim",
-    "antoinemadec/FixCursorHold.nvim",
     "nvim-treesitter/nvim-treesitter",
 
     -- Language adapters, wired up in configs/neotest.lua

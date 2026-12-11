@@ -1,5 +1,18 @@
 require("nvchad.configs.lspconfig").defaults()
 
+-- NvChad's per-buffer LSP keys that this config doesn't keep (mappings.lua has
+-- the rule): workspace folders sit in <leader>w (Windows), its renamer in
+-- <leader>r (Remote), and both it and <leader>D repeat <leader>cr / <leader>ct.
+-- Registered after NvChad's own LspAttach hook, so it runs after it.
+vim.api.nvim_create_autocmd("LspAttach", {
+  group = vim.api.nvim_create_augroup("DropNvChadLspKeys", { clear = true }),
+  callback = function(ev)
+    for _, lhs in ipairs { "<leader>wa", "<leader>wr", "<leader>wl", "<leader>ra", "<leader>D" } do
+      pcall(vim.keymap.del, "n", lhs, { buffer = ev.buf })
+    end
+  end,
+})
+
 -- Messages are drawn by tiny-inline-diagnostic instead of NvChad's virtual
 -- text, unless <leader>ud switched that off (configs/toggles.lua)
 vim.diagnostic.config {
@@ -17,8 +30,7 @@ vim.diagnostic.config {
 -- every TypeScript request in a .vue file to vtsls, which needs the Vue TS
 -- plugin loaded and `vue` in its filetypes. Without this, gd/hover/rename in
 -- <script> and template expressions return nothing.
-local vue_plugin = vim.fn.stdpath "data"
-  .. "/mason/packages/vue-language-server/node_modules/@vue/language-server"
+local vue_plugin = vim.fn.stdpath "data" .. "/mason/packages/vue-language-server/node_modules/@vue/language-server"
 
 local ts_inlay_hints = {
   parameterNames = { enabled = "literals" },
@@ -123,24 +135,35 @@ vim.lsp.config("angularls", { workspace_required = true })
 -- lspconfig falls back to any `.git` root (for Tailwind v4), which starts it in
 -- every web repo. Only start where a tailwind config or a package.json that
 -- mentions `tailwindcss` exists (nearest-first, so monorepo roots count).
+-- (the answer is remembered per directory: it means reading every
+-- package.json up the tree, once per opened file otherwise)
+local tailwind_roots = {} -- directory -> root | false
+
+local function tailwind_root(fname)
+  local cfg = vim.fs.find(function(name)
+    return name:match "^tailwind%.config%." ~= nil
+  end, { path = fname, upward = true })[1]
+  if cfg then
+    return vim.fs.dirname(cfg)
+  end
+  for _, pkg in ipairs(vim.fs.find("package.json", { path = fname, upward = true, limit = math.huge })) do
+    local body = require("utils.fs").read(pkg) or ""
+    if body:find('"tailwindcss"', 1, true) or body:find('"@tailwindcss/', 1, true) then
+      return vim.fs.dirname(pkg)
+    end
+  end
+  return false
+end
+
 vim.lsp.config("tailwindcss", {
   root_dir = function(bufnr, on_dir)
     local fname = vim.api.nvim_buf_get_name(bufnr)
-    local cfg = vim.fs.find(function(name)
-      return name:match "^tailwind%.config%." ~= nil
-    end, { path = fname, upward = true })[1]
-    if cfg then
-      return on_dir(vim.fs.dirname(cfg))
+    local dir = vim.fs.dirname(fname)
+    if tailwind_roots[dir] == nil then
+      tailwind_roots[dir] = tailwind_root(fname)
     end
-    for _, pkg in ipairs(vim.fs.find("package.json", { path = fname, upward = true, limit = math.huge })) do
-      local f = io.open(pkg)
-      local body = f and f:read "*a" or ""
-      if f then
-        f:close()
-      end
-      if body:find('"tailwindcss"', 1, true) or body:find('"@tailwindcss/', 1, true) then
-        return on_dir(vim.fs.dirname(pkg))
-      end
+    if tailwind_roots[dir] then
+      on_dir(tailwind_roots[dir])
     end
   end,
 })
@@ -188,7 +211,7 @@ vim.lsp.enable {
 -- Copilot: as-you-type ghost text (below) and next-edit suggestions
 -- (plugins/sidekick.lua). Sign in once with :LspCopilotSignIn. Local only: a
 -- remote host would need its own sign-in.
-if not require("utils.remote").is_remote then
+if not require("remote").is_remote then
   vim.lsp.enable "copilot"
 end
 

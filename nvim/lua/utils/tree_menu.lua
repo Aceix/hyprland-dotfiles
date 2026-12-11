@@ -38,11 +38,17 @@ end
 -- file manager implements org.freedesktop.FileManager1
 local function reveal(t)
   vim.system({
-    "gdbus", "call", "--session",
-    "--dest", "org.freedesktop.FileManager1",
-    "--object-path", "/org/freedesktop/FileManager1",
-    "--method", "org.freedesktop.FileManager1.ShowItems",
-    "['" .. vim.uri_from_fname(t.path) .. "']", "",
+    "gdbus",
+    "call",
+    "--session",
+    "--dest",
+    "org.freedesktop.FileManager1",
+    "--object-path",
+    "/org/freedesktop/FileManager1",
+    "--method",
+    "org.freedesktop.FileManager1.ShowItems",
+    "['" .. vim.uri_from_fname(t.path) .. "']",
+    "",
   }, {}, function(res)
     if res.code ~= 0 then
       vim.schedule(function()
@@ -74,30 +80,57 @@ local sep = { name = "separator" }
 --- Menu items for target `t` ({ node, path, is_dir, is_root }).
 local function items(t)
   local fs, node = tree().fs, t.node
-  local in_git = vim.fs.root(t.path, ".git") ~= nil
+  local in_git = require("utils.git").path_root(t.path) ~= nil
   local list = {}
   local function add(...)
     vim.list_extend(list, { ... })
   end
 
   if t.is_dir then
-    add(
-      { name = "  New File...", rtxt = "a", cmd = function() fs.create(node) end },
-      { name = "  New Folder...", cmd = function() new_folder(t) end },
-      sep
-    )
+    add({
+      name = "  New File...",
+      rtxt = "a",
+      cmd = function()
+        fs.create(node)
+      end,
+    }, {
+      name = "  New Folder...",
+      cmd = function()
+        new_folder(t)
+      end,
+    }, sep)
   else
-    add(
-      { name = "  Open", rtxt = "o", cmd = function() tree().node.open.edit(node) end },
-      { name = "  Open to the Side", rtxt = "<C-v>", cmd = function() tree().node.open.vertical(node) end },
-      { name = "  Open With Default App", rtxt = "s", cmd = function() vim.ui.open(t.path) end }
-    )
+    add({
+      name = "  Open",
+      rtxt = "o",
+      cmd = function()
+        tree().node.open.edit(node)
+      end,
+    }, {
+      name = "  Open to the Side",
+      rtxt = "<C-v>",
+      cmd = function()
+        tree().node.open.vertical(node)
+      end,
+    }, {
+      name = "  Open With Default App",
+      rtxt = "s",
+      cmd = function()
+        vim.ui.open(t.path)
+      end,
+    })
   end
-  add(
-    { name = "  Reveal in File Manager", cmd = function() reveal(t) end },
-    { name = "  Open in Integrated Terminal", cmd = function() require("utils.term").new(dir_of(t)) end },
-    sep
-  )
+  add({
+    name = "  Reveal in File Manager",
+    cmd = function()
+      reveal(t)
+    end,
+  }, {
+    name = "  Open in Integrated Terminal",
+    cmd = function()
+      require("utils.term").new(dir_of(t))
+    end,
+  }, sep)
 
   if t.is_dir then
     add({
@@ -108,19 +141,19 @@ local function items(t)
       end,
     }, sep)
   else
-    add({
+    add {
       name = "  Select for Compare",
       cmd = function()
         compare_base = t.path
       end,
-    })
+    }
     if compare_base and compare_base ~= t.path then
-      add({
+      add {
         name = "  Compare with Selected",
         cmd = function()
           compare(t)
         end,
-      })
+      }
     end
     add(sep)
   end
@@ -135,18 +168,39 @@ local function items(t)
   end
 
   if not t.is_root then
-    add(
-      { name = "  Cut", rtxt = "x", cmd = function() fs.cut(node) end },
-      { name = "  Copy", rtxt = "c", cmd = function() fs.copy.node(node) end }
-    )
+    add({
+      name = "  Cut",
+      rtxt = "x",
+      cmd = function()
+        fs.cut(node)
+      end,
+    }, {
+      name = "  Copy",
+      rtxt = "c",
+      cmd = function()
+        fs.copy.node(node)
+      end,
+    })
   end
   if t.is_dir then
-    add({ name = "  Paste", rtxt = "p", cmd = require("configs.nvim-tree").paste })
+    add { name = "  Paste", rtxt = "p", cmd = require("configs.nvim-tree").paste }
   end
   add(
     sep,
-    { name = "󰴠  Copy Path", rtxt = "gy", cmd = function() fs.copy.absolute_path(node) end },
-    { name = "  Copy Relative Path", rtxt = "Y", cmd = function() fs.copy.relative_path(node) end },
+    {
+      name = "󰴠  Copy Path",
+      rtxt = "gy",
+      cmd = function()
+        fs.copy.absolute_path(node)
+      end,
+    },
+    {
+      name = "  Copy Relative Path",
+      rtxt = "Y",
+      cmd = function()
+        fs.copy.relative_path(node)
+      end,
+    },
     sep,
     {
       name = "  Run Tests",
@@ -157,12 +211,26 @@ local function items(t)
   )
 
   if not t.is_root then
-    add(
-      sep,
-      { name = "  Rename...", rtxt = "r", cmd = function() fs.rename(node) end },
-      { name = "  Delete", rtxt = "D", cmd = function() fs.trash(node) end },
-      { name = "  Delete Permanently", hl = "ExRed", rtxt = "d", cmd = function() fs.remove(node) end }
-    )
+    add(sep, {
+      name = "  Rename...",
+      rtxt = "r",
+      cmd = function()
+        fs.rename(node)
+      end,
+    }, {
+      name = "  Delete",
+      rtxt = "D",
+      cmd = function()
+        fs.trash(node)
+      end,
+    }, {
+      name = "  Delete Permanently",
+      hl = "ExRed",
+      rtxt = "d",
+      cmd = function()
+        fs.remove(node)
+      end,
+    })
   end
 
   -- no leading / trailing / doubled separators from the skipped groups

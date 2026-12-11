@@ -28,18 +28,7 @@ local function is_code_win(win)
   return (bt == "" or bt == "nowrite") and vim.bo[buf].buflisted and not exclude_ft[vim.bo[buf].filetype]
 end
 
---- Window ids under a winlayout() node.
-local function leaves(node, out)
-  out = out or {}
-  if node[1] == "leaf" then
-    table.insert(out, node[2])
-  else
-    for _, child in ipairs(node[2]) do
-      leaves(child, out)
-    end
-  end
-  return out
-end
+local leaves, extent = require("utils.wintree").leaves, require("utils.wintree").extent
 
 local function has_code(node)
   return vim.iter(leaves(node)):any(is_code_win)
@@ -62,17 +51,6 @@ local function find(node, win, kind)
       return nil
     end
   end
-end
-
---- Screen cells a node spans along `axis` (1 = rows, 2 = columns).
-local function extent(node, axis)
-  local lo, hi = math.huge, 0
-  for _, win in ipairs(leaves(node)) do
-    local pos = api.nvim_win_get_position(win)[axis]
-    local size = axis == 2 and api.nvim_win_get_width(win) or api.nvim_win_get_height(win)
-    lo, hi = math.min(lo, pos), math.max(hi, pos + size)
-  end
-  return hi - lo
 end
 
 --- Pin every window in a subtree without code splits, so Neovim only trades

@@ -28,11 +28,7 @@ local function split_command()
 end
 
 local function find_win(ft)
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if api.nvim_win_get_config(win).relative == "" and vim.bo[api.nvim_win_get_buf(win)].filetype == ft then
-      return win
-    end
-  end
+  return require("utils.win").find_by_ft(ft)[1]
 end
 
 function M.is_open()
@@ -162,9 +158,13 @@ end
 -- fold_toggle_all decides by the top level the same way.
 
 local function any_expanded()
+  -- (asked for edgy's title too, before any outline exists: never load it here)
   local sidebar = package.loaded.outline and require("outline")._get_sidebar(false)
+  if not sidebar then
+    return false
+  end
   local folding = require "outline.folding"
-  for _, node in ipairs(sidebar and sidebar.items or {}) do
+  for _, node in ipairs(sidebar.items or {}) do
     if folding.is_foldable(node) and not folding.is_folded(node) then
       return true
     end
@@ -196,16 +196,20 @@ function M.setup()
       wanted = true
       opening = false
       -- The button follows the folds: redraw it whenever the outline changes
-      api.nvim_buf_attach(ev.buf, false, {
-        on_lines = function()
-          vim.schedule(function()
-            local win = vim.fn.bufwinid(ev.buf)
-            if win ~= -1 then
-              api.nvim__redraw { win = win, winbar = true }
-            end
-          end)
-        end,
-      })
+      -- (attached once per buffer, however often its FileType fires)
+      if not vim.b[ev.buf].outline_dock_attached then
+        vim.b[ev.buf].outline_dock_attached = true
+        api.nvim_buf_attach(ev.buf, false, {
+          on_lines = function()
+            vim.schedule(function()
+              local win = vim.fn.bufwinid(ev.buf)
+              if win ~= -1 then
+                api.nvim__redraw { win = win, winbar = true }
+              end
+            end)
+          end,
+        })
+      end
       -- In the side bar edgy draws the title bar; in its own pane, ours
       vim.schedule(function()
         local win = vim.fn.bufwinid(ev.buf)

@@ -2,7 +2,7 @@ require "nvchad.options"
 
 local o = vim.o
 
-o.cursorlineopt = 'both' -- to enable cursorline!
+o.cursorlineopt = "both" -- to enable cursorline!
 
 vim.opt.relativenumber = true -- (NvChad already turns on number)
 
@@ -18,7 +18,7 @@ vim.opt.foldlevelstart = 99
 
 vim.opt.wrap = false
 
-vim.opt.equalalways = false  -- Forces Neovim to leave existing layouts exactly as they are
+vim.opt.equalalways = false -- Forces Neovim to leave existing layouts exactly as they are
 
 -- VS Code-style diffs (diffview, the sidebar's diff, :diffsplit): highlight
 -- the exact changed characters inside a changed line, and pair up edited /
@@ -42,7 +42,6 @@ vim.opt.keymodel = "startsel"
 -- quit time; close a buffer and it stays closed. ("blank"/"terminal" are also
 -- dropped: empty and terminal windows are torn down in PersistenceSavePre.)
 vim.opt.sessionoptions = "curdir,folds,help,tabpages,winsize"
-
 
 -- Project-local config: a `.nvim.lua` in the project root runs once it has
 -- been trusted (the prompt on first sight, or :trust). utils/exrc.lua covers

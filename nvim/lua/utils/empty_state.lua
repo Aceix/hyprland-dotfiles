@@ -21,10 +21,10 @@ local function hints()
   end
   return {
     { "Find File", { "Space", "f", "f" } },
-    { "Find in Files", { "Space", "f", "w" } },
+    { "Find in Files", { "Space", "f", "g" } },
     { "Open Recent", { "Space", "f", "o" } },
     { "Toggle Explorer", { "Ctrl", "N" } },
-    { "Mappings", { "Space", "c", "h" } },
+    { "Show All Keys", { "Space", "w", "K" } },
   }
 end
 
@@ -120,6 +120,9 @@ local function set_gutter(win, hide)
   end
 end
 
+-- Buffers the hints are drawn in right now
+local shown = {}
+
 local function refresh()
   local drawn = {}
   for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
@@ -131,9 +134,11 @@ local function refresh()
         -- A buffer shown twice is centred in its first window
         if not drawn[buf] then
           drawn[buf] = true
+          shown[buf] = true
           draw(buf, win)
         end
-      else
+      elseif shown[buf] then
+        shown[buf] = nil
         api.nvim_buf_clear_namespace(buf, ns, 0, -1)
       end
     end
@@ -147,6 +152,12 @@ function M.setup()
   api.nvim_set_hl(0, "EmptyStateKey", { link = "Special", default = true })
 
   local group = api.nvim_create_augroup("EmptyState", { clear = true })
+  api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    callback = function(ev)
+      shown[ev.buf] = nil
+    end,
+  })
   local pending = false
   api.nvim_create_autocmd({
     "BufEnter",
@@ -160,7 +171,12 @@ function M.setup()
     "DirChanged",
   }, {
     group = group,
-    callback = function()
+    callback = function(ev)
+      -- Typing only matters in a buffer showing the hints (they go away) or
+      -- one that just became unmodified again (undo back to empty)
+      if ev.event:find "^TextChanged" and not shown[ev.buf] and vim.bo[ev.buf].modified then
+        return
+      end
       if pending then
         return
       end

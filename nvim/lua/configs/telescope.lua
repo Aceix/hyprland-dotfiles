@@ -25,18 +25,16 @@ fi
 
 return {
   defaults = {
-    vimgrep_arguments = vim.fn.executable "rg" == 1
-        and {
-          "rg",
-          "--color=never",
-          "--no-heading",
-          "--with-filename",
-          "--line-number",
-          "--column",
-          "--smart-case",
-          unpack(rg_args),
-        }
-      or { "sh", "-c", grep_sh, "sh", unpack(dep_dirs.grep_args) },
+    vimgrep_arguments = vim.fn.executable "rg" == 1 and {
+      "rg",
+      "--color=never",
+      "--no-heading",
+      "--with-filename",
+      "--line-number",
+      "--column",
+      "--smart-case",
+      unpack(rg_args),
+    } or { "sh", "-c", grep_sh, "sh", unpack(dep_dirs.grep_args) },
   },
   pickers = {
     find_files = {

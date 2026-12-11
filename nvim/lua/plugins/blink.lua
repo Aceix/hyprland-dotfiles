@@ -56,6 +56,10 @@ return {
       keymap = {
         preset = "default",
 
+        -- The preset's <C-y> (accept) would make Ctrl+Y mean two things with
+        -- VS Code keys on, where it is redo (vscode_keys.lua); <CR> accepts
+        ["<C-y>"] = not require("settings").vscode_keys and { "select_and_accept" } or false,
+
         -- Ctrl+Space toggles the menu
         ["<C-space>"] = { "show", "show_documentation", "hide_documentation" },
 

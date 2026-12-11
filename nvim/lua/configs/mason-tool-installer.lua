@@ -29,8 +29,7 @@ return {
     "yaml-language-server",
     "lemminx",
     "dockerfile-language-server",
-    "docker-compose-language-service",
-    "bash-language-server",
+    -- (the Compose and Bash servers come with their first file: lua/langs)
     "shfmt",
     "stylua",
     "lua-language-server", -- NvChad enables lua_ls for this config
@@ -52,10 +51,13 @@ return {
     {
       "copilot-language-server",
       condition = function()
-        return not require("utils.remote").is_remote
+        return not require("remote").is_remote
       end,
     },
   },
+  -- Every name above is Mason's own, so the name-translating integrations
+  -- (which load mason-nvim-dap and friends at startup) have nothing to do
+  integrations = { ["mason-lspconfig"] = false, ["mason-null-ls"] = false, ["mason-nvim-dap"] = false },
   -- don't compete with first paint
   start_delay = 3000,
 }

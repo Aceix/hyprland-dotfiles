@@ -6,7 +6,7 @@
 local M = {}
 
 M.base46 = {
-	theme = "scaryforest",
+  theme = "scaryforest",
   transparency = true,
 
   -- neotest isn't in base46's default set; loading it themes the test
@@ -14,16 +14,16 @@ M.base46 = {
   integrations = { "neotest" },
 
   hl_override = {
-		-- Comment = { italic = true },
-		["@comment"] = { italic = true },
+    -- Comment = { italic = true },
+    ["@comment"] = { italic = true },
 
     -- NvimTree git file-status colors, kept off red/yellow so those stay
     -- reserved for LSP diagnostics (errors/warnings). Staged, Merge and
     -- Renamed aren't themeable through this table (base46's nvimtree
     -- integration doesn't predefine those keys) -- they're set directly
     -- in the nvim-tree config instead, see lua/configs/nvim-tree.lua.
-    NvimTreeGitNew     = { fg = "#9ECE6A" }, -- green: untracked/new
-    NvimTreeGitDirty   = { fg = "#4EC9B0" }, -- teal: unstaged modification
+    NvimTreeGitNew = { fg = "#9ECE6A" }, -- green: untracked/new
+    NvimTreeGitDirty = { fg = "#4EC9B0" }, -- teal: unstaged modification
     NvimTreeGitDeleted = { fg = "#FF79C6" }, -- pink/magenta: deleted
     NvimTreeGitIgnored = { fg = "#5C6370" }, -- grey: ignored
 
@@ -54,7 +54,7 @@ M.base46 = {
     LspReferenceText = { bg = { "blue", "black", 75 } },
     LspReferenceRead = { bg = { "blue", "black", 75 } },
     LspReferenceWrite = { bg = { "blue", "black", 75 } },
-	},
+  },
 
   -- Statusline groups the base46 statusline integration doesn't predefine,
   -- used by the custom modules in lua/configs/statusline.lua. Colors are
@@ -157,17 +157,34 @@ M.ui = {
   statusline = {
     separator_style = "round",
 
-    -- `lsp_msg` has to stay in the order: lua/autocmds.lua overwrites
-    -- nvchad.stl.utils.state.lsp_msg to render the CodeCompanion "AI
-    -- thinking" spinner, so dropping the module would silently kill it.
     order = {
-      "remote", "mode", "file", "git",
-      "%=", "recording", "search", "dap", "neotest", "lsp_msg", "%=",
-      "diagnostics", "lsp", "anomaly", "flutter", "cwd", "cursor",
+      "remote",
+      "mode",
+      "file",
+      "git",
+      "%=",
+      "recording",
+      "search",
+      "dap",
+      "neotest",
+      "lsp_msg",
+      "%=",
+      "diagnostics",
+      "lsp",
+      "anomaly",
+      "flutter",
+      "cwd",
+      "cursor",
     },
     modules = require "configs.statusline",
   },
 }
 
-return M
+-- Wallpaper colours: once matugen has generated lua/themes/matugen.lua, that
+-- is the theme, whatever is picked above (utils/matugen.lua; delete the file
+-- to go back).
+if require("utils.matugen").present() then
+  M.base46.theme = "matugen"
+end
 
+return M

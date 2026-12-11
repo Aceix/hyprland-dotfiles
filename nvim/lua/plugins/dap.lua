@@ -11,9 +11,30 @@ end
 
 local spec = {
   "mfussenegger/nvim-dap",
-  -- Loads with the first file so persistent-breakpoints can restore that
-  -- buffer's breakpoints on BufReadPost.
-  event = { "BufReadPre", "BufNewFile" },
+  -- Loads on its keys. Before that, only in a project that has saved
+  -- breakpoints (persistent-breakpoints' file for the cwd), so they show in
+  -- the gutter from the first file on.
+  init = function()
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      group = vim.api.nvim_create_augroup("DapSavedBreakpoints", { clear = true }),
+      callback = function()
+        if package.loaded.dap then
+          return true
+        end
+        local name = vim.fn.getcwd():gsub("/", "_") .. ".json"
+        local stat = vim.uv.fs_stat(vim.fn.stdpath "data" .. "/nvim_checkpoints/" .. name)
+        if not stat or stat.size <= 2 then -- none saved, or an empty list
+          return
+        end
+        vim.schedule(function()
+          require("lazy").load { plugins = { "nvim-dap" } }
+          -- (for the buffers read before its own BufReadPost hook existed)
+          require("persistent-breakpoints.api").load_breakpoints()
+        end)
+        return true
+      end,
+    })
+  end,
   dependencies = {
     -- Provides a nice graphical user interface for debugging
     "rcarriga/nvim-dap-ui",
