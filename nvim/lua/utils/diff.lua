@@ -35,7 +35,7 @@ function M.balance()
       end
       local width = math.floor(total / #wins)
       for i = 1, #wins - 1 do
-        vim.api.nvim_win_set_width(wins[i], width)
+        vim.api.nvim_win_resize(wins[i], width, -1)
       end
     end
   end

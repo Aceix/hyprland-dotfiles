@@ -38,8 +38,6 @@ return {
       },
 
       completion = {
-        -- Ghost text is Copilot's (configs/lspconfig.lua), not the menu's
-        ghost_text = { enabled = false },
         list = {
           selection = {
             -- VS Code: show the menu but never auto-highlight the first item
@@ -73,9 +71,7 @@ return {
         --
         -- Tab, in order: the next menu item once one is highlighted; the
         -- next snippet field; Copilot's next-edit suggestion (jump to it,
-        -- then apply it); Copilot's ghost text; the menu's first item;
-        -- indent. The menu opens with nothing highlighted, so ghost text wins
-        -- until Down / Up picks an item.
+        -- then apply it); the menu's first item; indent.
         ["<Tab>"] = {
           function(cmp)
             if cmp.is_menu_visible() and cmp.get_selected_item() then
@@ -85,9 +81,6 @@ return {
           "snippet_forward",
           function()
             return package.loaded.sidekick ~= nil and require("sidekick").nes_jump_or_apply()
-          end,
-          function()
-            return vim.lsp.inline_completion.get()
           end,
           "select_next",
           "fallback",

@@ -1,8 +1,8 @@
 -- Personal feature flags. Restart Neovim after changing one.
 return {
-  -- true: VS Code shortcuts (lua/vscode_keys.lua), multi-cursor
-  -- (plugins/multicursor.lua) and the key reshuffles they need in neoscroll and
-  -- dap. false: plain Vim/NvChad keys only. The terminal's side of this lives
+  -- true: VS Code shortcuts (lua/vscode_keys.lua), including multi-cursor keys
+  -- on Neovim's native cursors, and the key reshuffles they need in neoscroll
+  -- and dap. false: plain Vim/NvChad keys only. The terminal's side of this lives
   -- in ~/.config/kitty/vscode-keys.conf and ~/.config/ghostty/vscode-keys.ghostty
   -- (comment the include / config-file line out to undo).
   vscode_keys = true,

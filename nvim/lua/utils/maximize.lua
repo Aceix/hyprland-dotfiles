@@ -42,8 +42,7 @@ function M.maximize()
     fixed[win] = { vim.wo[win].winfixwidth, vim.wo[win].winfixheight }
     vim.wo[win].winfixwidth, vim.wo[win].winfixheight = false, false
   end
-  vim.api.nvim_win_set_width(0, vim.o.columns)
-  vim.api.nvim_win_set_height(0, vim.o.lines)
+  vim.api.nvim_win_resize(0, vim.o.columns, vim.o.lines)
   for win, fix in pairs(fixed) do
     vim.wo[win].winfixwidth, vim.wo[win].winfixheight = fix[1], fix[2]
   end

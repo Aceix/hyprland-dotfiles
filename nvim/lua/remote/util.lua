@@ -16,7 +16,7 @@ function M.duration(ms)
 end
 
 -- Timeline of drops and reconnects, to see what happened when one goes wrong:
--- :e ~/.local/state/nvim/remote-reconnect.log (kept under ~256 KB)
+-- :e ~/.local/state/nvim/logs/remote-reconnect.log (kept under ~256 KB)
 local log_path = vim.fn.stdpath "log" .. "/remote-reconnect.log"
 function M.log(fmt, ...)
   local line = os.date "%Y-%m-%d %H:%M:%S " .. fmt:format(...)

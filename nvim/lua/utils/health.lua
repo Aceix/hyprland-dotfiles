@@ -17,7 +17,7 @@ local tools = {
   { "magick", "image.nvim previews" },
   { "gh", "GitHub pull requests / issues (octo)" },
   { "ast-grep", "structural search (<leader>sa)" },
-  { "copilot-language-server", "Copilot ghost text and next-edit suggestions" },
+  { "copilot-language-server", "Copilot next-edit suggestions" },
 }
 
 local function report(ok, required, msg, advice)

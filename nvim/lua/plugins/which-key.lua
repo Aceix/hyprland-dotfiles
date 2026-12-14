@@ -4,6 +4,7 @@ return {
   "folke/which-key.nvim",
   opts = function(_, opts)
     opts.spec = {
+      { "<leader>a", group = "AI Agents" },
       { "<leader>c", group = "Code / LSP" },
       { "<leader>cd", group = "Diagnostics / Trouble" },
       { "<leader>cT", group = "Test (Neotest)" },

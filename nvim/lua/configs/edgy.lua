@@ -25,6 +25,7 @@ return {
     winbar = true,
     winfixwidth = true,
     winfixheight = false,
+    winpinned = true, -- :only (<leader>wo) keeps the side bar
     -- a heavy accent right edge, like the terminal pane's top rule
     winhighlight = "WinBar:EdgyWinBar,WinBarNC:EdgyWinBarNC,WinSeparator:NvimTreeWinSeparator",
     fillchars = "vert:┃,vertleft:┨,vertright:┠,verthoriz:╂,eob: ",

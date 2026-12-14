@@ -81,16 +81,18 @@ return {
     end,
   },
 
-  -- Copilot (plugins/sidekick.lua, configs/lspconfig.lua). sidekick reads its
-  -- flag before every request; the ghost text one is read on LspAttach.
+  -- Copilot's next-edit suggestions (plugins/sidekick.lua): sidekick reads the
+  -- flag before every request
   toggle.flag("N", "Next Edit Suggestions", "sidekick_nes", true, function(on)
     local nes = loaded "sidekick.nes"
     if nes and not on then
       nes.clear()
     end
   end),
-  toggle.flag("g", "Ghost Text (inline completion)", "ghost_text", true, function(on)
-    vim.lsp.inline_completion.enable(on)
+
+  -- Neovim's message + command-line UI (:h ui2, options.lua turns it on)
+  toggle.flag("U", "Native Message UI (ui2)", "ui2", true, function(on)
+    require("vim._core.ui2").enable { enable = on }
   end),
 
   -- Visual aids. The flags are for new buffers (plugins/rainbow-delimiters.lua,
@@ -178,7 +180,7 @@ return {
   -- opens (and mini.map only loads) over a real file
   toggle.flag("M", "Minimap", "minimap_auto_open", false, function(on)
     if on then
-      pcall(vim.api.nvim_exec_autocmds, "BufEnter", { group = "MiniMapAutoOpen", buffer = 0 })
+      pcall(vim.api.nvim_exec_autocmds, "BufEnter", { group = "MiniMapAutoOpen", buf = 0 })
     elseif loaded "mini.map" then
       require("mini.map").close()
     end

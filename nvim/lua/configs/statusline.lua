@@ -228,6 +228,16 @@ M.remote = function()
     or ""
 end
 
+-- Native multi-cursors in this buffer (:h multicursor), the primary included
+local MC = vim.api.nvim_create_namespace "nvim.multicursor"
+M.multicursor = function()
+  local n = #vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, {})
+  if n == 0 then
+    return ""
+  end
+  return "%#St_Multicursor# 󰗧 " .. (n + 1) .. " cursors" .. (vim.bo.follow and " (follow)" or "") .. " "
+end
+
 M.recording = function()
   local reg = vim.fn.reg_recording()
   if reg == "" then

@@ -61,6 +61,7 @@ M.base46 = {
   -- base_30 names rather than hex so they follow the active theme.
   hl_add = {
     St_Recording = { fg = "red", bg = "statusline_bg", bold = true },
+    St_Multicursor = { fg = "purple", bg = "statusline_bg", bold = true },
     St_Search = { fg = "cyan", bg = "statusline_bg" },
     St_Dap = { fg = "orange", bg = "statusline_bg", bold = true },
     -- nvim-dap gutter signs, see configs/dap.lua
@@ -163,6 +164,7 @@ M.ui = {
       "file",
       "git",
       "%=",
+      "multicursor",
       "recording",
       "search",
       "dap",

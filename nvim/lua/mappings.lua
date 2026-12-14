@@ -29,6 +29,17 @@ end
 local map = vim.keymap.set
 local call = require "utils.call"
 
+-- <Esc> clears the multi-cursors (:h multicursor) when there are any, else the
+-- search highlight. NvChad's <C-l> (window right) hides the native clear key.
+local MC = vim.api.nvim_create_namespace "nvim.multicursor"
+map("n", "<Esc>", function()
+  if #vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, { limit = 1 }) > 0 then
+    vim.api.nvim_buf_clear_namespace(0, MC, 0, -1)
+  else
+    vim.cmd.nohlsearch()
+  end
+end, { desc = "Clear cursors / search highlight" })
+
 -- NvChad's Explorer keys, through the side bar like <C-b> (utils/git_sidebar.lua),
 -- so Explorer and Source Control keep sharing their one slot
 map("n", "<C-n>", call("utils.git_sidebar", "toggle"), { desc = "Toggle Sidebar" })
@@ -105,14 +116,6 @@ map("n", "<leader>ut", call("nvchad.themes", "open"), { desc = "Change Theme" })
 -- Switch between recent projects (utils/project_picker.lua). (<C-o> is Vim's
 -- "jump back" again.)
 map("n", "<leader>fp", call("utils.project_picker", "switch_project"), { desc = "Switch Project" })
-
--- Copilot ghost text: other suggestions for the same spot (<Tab> accepts)
-map("i", "<A-]>", function()
-  vim.lsp.inline_completion.select { count = 1 }
-end, { desc = "Next Inline Suggestion" })
-map("i", "<A-[>", function()
-  vim.lsp.inline_completion.select { count = -1 }
-end, { desc = "Previous Inline Suggestion" })
 
 -- <C-Tab> / <C-S-Tab>: cycle forward / backward, mode-aware by buffer type.
 --   * terminal / Problems -> cycle the bottom panel's tabs (utils.term)

@@ -3,8 +3,8 @@
 -- where a VS Code key clashes with a Vim/NvChad default, VS Code wins, except
 -- clipboard/undo keys, which only apply in insert and visual mode (normal-mode
 -- <C-v>/<C-a>/<C-r> keep their Vim meaning; <C-q> is visual block too).
--- Multi-cursor (<C-d>, <C-S-l>, <C-S-Up/Down>) is in plugins/multicursor.lua,
--- debug F-keys in plugins/dap.lua.
+-- Multi-cursor is Neovim's own (:h multicursor), see its section below; debug
+-- F-keys are in plugins/dap.lua.
 
 local map = vim.keymap.set
 local call = require "utils.call"
@@ -74,11 +74,10 @@ end, { desc = "Previous Problem" })
 
 -- === Editing ================================================================
 -- <C-/> under the kitty keyboard protocol (kitty, Ghostty), <C-_> in legacy terminals
-for _, key in ipairs { "<C-/>", "<C-_>" } do
-  map("n", key, "gcc", { remap = true, desc = "Toggle Line Comment" })
-  map("x", key, "gcgv", { remap = true, desc = "Toggle Line Comment" })
-  map("i", key, "<Cmd>normal gcc<CR>", { desc = "Toggle Line Comment" })
-end
+local comment = { "<C-/>", "<C-_>" }
+map("n", comment, "gcc", { remap = true, desc = "Toggle Line Comment" })
+map("x", comment, "gcgv", { remap = true, desc = "Toggle Line Comment" })
+map("i", comment, "<Cmd>normal gcc<CR>", { desc = "Toggle Line Comment" })
 
 map("n", "<C-S-k>", '"_dd', { desc = "Delete Line" })
 map("i", "<C-S-k>", '<Cmd>normal! "_dd<CR>', { desc = "Delete Line" })
@@ -114,6 +113,78 @@ map("i", "<C-y>", "<Cmd>redo<CR>", { desc = "Redo" })
 map({ "i", "x" }, "<C-a>", "<Esc>ggVG", { desc = "Select All" })
 -- <C-w> now closes the tab (below); keep a word-delete key while typing
 map("i", "<C-BS>", "<C-w>", { desc = "Delete Word Left" })
+
+-- === Multi-cursor (native, :h multicursor) ==================================
+-- Cursors are extmarks in the "nvim.multicursor" namespace. A selection is
+-- per cursor: `c` (or <BS>) replays the primary's `gn` at every cursor, so
+-- Ctrl+D ... then `c` edits every match. Ctrl+Click toggles a cursor, <Esc>
+-- clears them (mappings.lua), `u` undoes the edit at all of them at once.
+-- Each key works on the primary cursor only: when Neovim replays it at the
+-- other cursors (v:cascading), it does nothing.
+local MC = vim.api.nvim_create_namespace "nvim.multicursor"
+
+---@param fn fun(): string?
+local function primary(fn)
+  return function()
+    return not vim.v.cascading and fn() or ""
+  end
+end
+
+-- Search for the word under the cursor (normal) or the selection (visual),
+-- unless the search already finds exactly the selection (a repeated Ctrl+D)
+local function search_selection()
+  if vim.fn.mode() == "n" then
+    vim.fn.setreg("/", [[\V\<]] .. vim.fn.escape(vim.fn.expand "<cword>", [[\]]) .. [[\>]])
+    return
+  end
+  local text = selection()
+  if vim.fn.match(text, [[^\%(]] .. vim.fn.getreg "/" .. [[\)$]]) ~= 0 then
+    vim.fn.setreg("/", [[\V]] .. vim.fn.escape(text, [[\]]):gsub("\n", [[\n]]))
+  end
+end
+
+map("n", "<C-d>", primary(function()
+  search_selection()
+  return "viw"
+end), { expr = true, desc = "Select word (again: add next match)" })
+map("x", "<C-d>", primary(function()
+  search_selection()
+  local v, c = vim.fn.getpos "v", vim.fn.getpos "."
+  local start = (v[2] < c[2] or v[2] == c[2] and v[3] < c[3]) and v or c
+  vim.api.nvim_buf_set_extmark(0, MC, start[2] - 1, start[3] - 1, {})
+  return "<Esc>ngn"
+end), { expr = true, desc = "Add cursor at next match" })
+map("x", "<C-S-d>", primary(function()
+  return "<Esc>ngn"
+end), { expr = true, desc = "Skip match" })
+map({ "n", "x" }, "<C-S-l>", primary(function()
+  search_selection()
+  return (vim.fn.mode() == "n" and "" or "<Esc>") .. "zqngv"
+end), { expr = true, desc = "Select all matches" })
+for key, dir in pairs { ["<C-S-Up>"] = "k", ["<C-S-Down>"] = "j" } do
+  map("n", key, primary(function()
+    return "1Q" .. dir
+  end), { expr = true, desc = "Add cursor " .. (dir == "k" and "above" or "below") })
+end
+
+-- Cursor undo: drop the newest cursor and go back to it (reselecting its
+-- match). Without cursors it is the smooth half-page scroll
+-- (plugins/neoscroll.lua leaves <C-u> to this).
+map({ "n", "x" }, "<C-u>", primary(function()
+  local newest
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, {})) do
+    newest = (not newest or m[1] > newest[1]) and m or newest
+  end
+  if not newest then
+    return "<Cmd>lua require('neoscroll').ctrl_u { duration = 250 }<CR>"
+  end
+  vim.api.nvim_buf_del_extmark(0, MC, newest[1])
+  local go = ("<Cmd>call cursor(%d, %d)<CR>"):format(newest[2] + 1, newest[3] + 1)
+  return vim.fn.mode() == "n" and go or "<Esc>" .. go .. "gn"
+end), { expr = true, desc = "Cursor undo / scroll up" })
+
+-- (`c`, not `d`: a Visual `d` isn't replayed at the other cursors)
+map("x", "<BS>", '"_c<Esc>', { desc = "Delete selection" })
 
 -- === Layout & tabs ==========================================================
 -- One sidebar slot, Explorer or Source Control, as in VS Code's activity bar

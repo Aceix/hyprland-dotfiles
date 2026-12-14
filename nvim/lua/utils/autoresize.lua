@@ -101,9 +101,9 @@ local function fit(layout, win, kind)
   end
   local size = math.floor(free / RATIO)
   if kind == "row" then
-    api.nvim_win_set_width(win, size)
+    api.nvim_win_resize(win, size, -1)
   else
-    api.nvim_win_set_height(win, size)
+    api.nvim_win_resize(win, -1, size)
   end
 end
 

@@ -1,5 +1,5 @@
--- Plugins that only make sense on this machine (GUI image protocol, Copilot
--- suggestions, SDKs, remote-nvim itself). They're switched
+-- Plugins that only make sense on this machine (GUI image protocol, SDKs,
+-- remote-nvim itself). They're switched
 -- off when this config runs as a remote-nvim server; see remote/init.lua.
 -- nvim-jdtls runs on remotes too: it only needs Java and Mason's jdtls there.
 local local_only = {
@@ -8,7 +8,6 @@ local local_only = {
   ["live-share.nvim"] = true,
   ["flutter-tools.nvim"] = true,
   ["posting.nvim"] = true,
-  ["sidekick.nvim"] = true,
   ["molten-nvim"] = true,
 }
 local is_remote = require("remote").is_remote
@@ -34,25 +33,12 @@ return {
   performance = {
     rtp = {
       disabled_plugins = {
-        "2html_plugin",
-        "tohtml",
-        "getscript",
-        "getscriptPlugin",
         "gzip",
-        "logipat",
-        "netrw",
         "netrwPlugin",
-        "netrwSettings",
-        "netrwFileHandlers",
         "matchit",
-        "tar",
         "tarPlugin",
-        "rrhelper",
-        "spellfile_plugin",
-        "vimball",
-        "vimballPlugin",
+        "spellfile",
         "zip",
-        "zipPlugin",
         "tutor",
         "rplugin",
         "syntax",

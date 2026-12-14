@@ -86,10 +86,12 @@ local function set_hovered(win)
 end
 
 -- buf -> { tick, [lnum] = chunks }: the highlighted first line of each fold,
--- kept until the buffer changes. Working it out asks treesitter about every
--- byte of the line, too much to redo for every closed fold on every redraw.
+-- kept until the buffer changes ('foldtext' runs for every closed fold on
+-- every redraw, a smooth scroll included)
 local heads = {}
 
+-- The line's text in runs of one highlight group each: the last treesitter
+-- capture on a byte wins, as the highlighter draws it
 local function fold_head(buf, lnum)
   local tick = vim.api.nvim_buf_get_changedtick(buf)
   local cached = heads[buf]
@@ -101,27 +103,28 @@ local function fold_head(buf, lnum)
     return cached[lnum]
   end
 
-  local line = vim.fn.getline(lnum)
-  local chunks, text, hl, highlighted = {}, "", nil, false
-  local has_parser, parser = pcall(vim.treesitter.get_parser, buf)
-  local ok = has_parser and parser ~= nil
-  for col = 1, #line do
-    local caps = ok and vim.treesitter.get_captures_at_pos(buf, lnum - 1, col - 1) or {}
-    local cap = caps[#caps]
-    local new = cap and ("@" .. cap.capture .. "." .. cap.lang) or nil
-    if new ~= hl then
-      table.insert(chunks, { text, hl })
-      text, hl = "", new
+  local line, row = vim.fn.getline(lnum), lnum - 1
+  local hls = {}
+  for _, c in ipairs(vim.treesitter.get_captures(buf, row)) do
+    if c.capture ~= "spell" and c.capture ~= "nospell" then
+      local hl = "@" .. c.capture .. "." .. c.lang
+      for col = c.row < row and 1 or c.col + 1, c.end_row > row and #line or c.end_col do
+        hls[col] = hl
+      end
     end
-    highlighted = highlighted or new ~= nil
-    text = text .. line:sub(col, col)
   end
-  table.insert(chunks, { text, hl })
-  for _, chunk in ipairs(chunks) do
-    chunk[1] = chunk[1]:gsub("\t", string.rep(" ", vim.bo[buf].tabstop))
+  local chunks, tab = {}, string.rep(" ", vim.bo[buf].tabstop)
+  local col = 1
+  while col <= #line do
+    local stop = col
+    while stop < #line and hls[stop + 1] == hls[col] do
+      stop = stop + 1
+    end
+    chunks[#chunks + 1] = { (line:sub(col, stop):gsub("\t", tab)), hls[col] }
+    col = stop + 1
   end
   -- (no colours yet usually means the parser hasn't run: ask again next time)
-  if highlighted or not ok then
+  if next(hls) or not vim.treesitter.highlighter.active[buf] then
     cached[lnum] = chunks
   end
   return chunks
@@ -136,7 +139,7 @@ function M.foldtext()
 end
 
 function M.setup()
-  vim.o.foldtext = "v:lua.require'utils.fold_gutter'.foldtext()"
+  vim.o.foldtext = M.foldtext
   vim.opt.fillchars:append { fold = " " }
   vim.o.mousemoveevent = true
 
@@ -158,16 +161,16 @@ function M.setup()
     end)
   end, vim.api.nvim_create_namespace "fold_gutter")
   local group = vim.api.nvim_create_augroup("FoldGutter", { clear = true })
-  vim.api.nvim_create_autocmd("FocusLost", {
-    group = group,
-    callback = function()
-      set_hovered(nil)
-    end,
-  })
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = group,
     callback = function(ev)
       heads[ev.buf] = nil
+    end,
+  })
+  vim.api.nvim_create_autocmd("FocusLost", {
+    group = group,
+    callback = function()
+      set_hovered(nil)
     end,
   })
 end

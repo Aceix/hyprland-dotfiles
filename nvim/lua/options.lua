@@ -65,3 +65,12 @@ vim.filetype.add {
 -- Long messages pause briefly instead of a "Press ENTER" prompt, which blocks
 -- everything scheduled (e.g. port forwards asked for by a remote session)
 vim.opt.messagesopt = "wait:5000,history:500"
+
+-- Neovim's new message + command-line UI (:h ui2, experimental): no "Press
+-- ENTER" prompts at all, and a tall command line overlays the windows
+-- instead of pushing them up. On by default; <leader>uU switches it off (and
+-- remembers that, configs/toggles.lua).
+require("vim._core.ui2").enable { enable = true }
+
+-- Undo / redo don't report "1 change; before #2" (VS Code says nothing either)
+vim.opt.shortmess:append "u"

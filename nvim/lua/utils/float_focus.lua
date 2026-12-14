@@ -16,7 +16,7 @@ function M.enter(win)
     vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Close" })
   end
   vim.api.nvim_create_autocmd("WinLeave", {
-    buffer = buf,
+    buf = buf,
     once = true,
     callback = function()
       vim.schedule(close)

@@ -225,7 +225,7 @@ local function run()
   check(vim.g.loaded_python3_provider == 0, "the Python provider was enabled by opening a .py file")
 
   -- On/off switches registered (configs/toggles.lua)
-  for _, key in ipairs { "F", "d", "l", "c", "h", "s", "N", "g", "r", "v", "C", "H", "b", "S", "M" } do
+  for _, key in ipairs { "F", "d", "l", "c", "h", "s", "N", "U", "r", "v", "C", "H", "b", "S", "M" } do
     check(vim.fn.maparg("<leader>u" .. key, "n") ~= "", "toggle <leader>u" .. key .. " is not mapped")
   end
 

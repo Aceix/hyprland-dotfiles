@@ -2,9 +2,10 @@
 -- another editor, a formatter, rm, ...) as they happen. libuv's fs_event is
 -- FSEvents on macOS and inotify on Linux, so this works the same locally and
 -- on a remote host (remote-nvim runs this config there).
---   * The directories of open files are watched. A changed file reloads; one
---     with unsaved edits asks first (keep / load / compare); a deleted one
---     stays open, marked "deleted" in the statusline (:w writes it back).
+--   * Open files are watched by Neovim itself ('autoread', 0.13+). A changed
+--     file reloads; one with unsaved edits asks first (keep / load / compare);
+--     a deleted one stays open, marked "deleted" in the statusline (:w writes
+--     it back). The FileChangedShell handler below decides which.
 --   * Each repo's git dir (HEAD, index, refs) is watched. Any git operation
 --     fires `User GitChanged` (data.root), which refreshes nvim-tree, the git
 --     panel, the statusline, diffview, Source Control and the sidebar diff.
@@ -23,11 +24,11 @@ local Git = require "utils.git"
 local POLL_MS = 2000
 local DEBOUNCE_MS = 150
 
--- dir -> { files?, root?, refs?, handle?, ino?, recheck?, broken?, sig? }
---   files: open buffers live here; root: a git dir of that repo; refs: the
---   refs/heads dir (any entry counts, not just the names below)
+-- dir -> { root, refs?, handle?, ino?, recheck?, broken?, sig? }
+--   root: the repo this git dir belongs to; refs: the refs/heads dir (any
+--   entry counts, not just the names below)
 local watched = {}
-local pending = { dirs = {}, roots = {}, tree = false }
+local pending = { roots = {}, tree = false }
 local flush_timer = assert(uv.new_timer())
 local sync_timer = assert(uv.new_timer())
 local poll_timer
@@ -115,14 +116,9 @@ local function on_event(dir, err, fname)
   if err then
     info.broken = true
   end
-  if info.root then
-    local base = fname and fname:match "[^/]*$"
-    if not base or (info.refs or git_names[base]) and not base:match "%.lock$" then
-      pending.roots[info.root] = true
-    end
-  end
-  if info.files then
-    pending.dirs[dir] = true
+  local base = fname and fname:match "[^/]*$"
+  if not base or (info.refs or git_names[base]) and not base:match "%.lock$" then
+    pending.roots[info.root] = true
   end
   schedule_flush()
 end
@@ -164,27 +160,20 @@ local function poll()
   local again = false
   for dir, info in pairs(watched) do
     if not info.handle then
-      -- back or still missing, whatever is in it may have changed
-      if info.files then
-        pending.dirs[dir] = true
-      end
+      -- back (whatever is in it may have changed) or still missing
       if start(dir, info) then
-        if info.root then
-          pending.roots[info.root] = true
-        end
+        pending.roots[info.root] = true
       else
         again = true
-        if info.root then
-          local sig = git_sig(dir)
-          if info.sig and sig ~= info.sig then
-            pending.roots[info.root] = true
-          end
-          info.sig = sig
+        local sig = git_sig(dir)
+        if info.sig and sig ~= info.sig then
+          pending.roots[info.root] = true
         end
+        info.sig = sig
       end
     end
   end
-  if next(pending.dirs) or next(pending.roots) then
+  if next(pending.roots) then
     schedule_flush()
   end
   if not again and poll_timer then
@@ -244,8 +233,8 @@ local function flush()
   if vim.fn.getcmdwintype() ~= "" then
     return flush_timer:start(500, 0, vim.schedule_wrap(flush))
   end
-  local dirs, roots, tree_changed = pending.dirs, pending.roots, pending.tree
-  pending.dirs, pending.roots, pending.tree = {}, {}, false
+  local roots, tree_changed = pending.roots, pending.tree
+  pending.roots, pending.tree = {}, false
 
   for dir, info in pairs(watched) do
     if info.recheck then
@@ -264,17 +253,8 @@ local function flush()
       vim.api.nvim_exec_autocmds("User", { pattern = "GitChanged", data = { root = root }, modeline = false })
     end
     refresh_git_views()
-  else
-    if next(dirs) then
-      for buf, name in pairs(file_bufs()) do
-        if dirs[vim.fs.dirname(name)] then
-          checktime(buf)
-        end
-      end
-    end
-    if tree_changed then
-      refresh_scm()
-    end
+  elseif tree_changed then
+    refresh_scm()
   end
 end
 
@@ -283,15 +263,12 @@ schedule_flush = function()
   flush_timer:start(DEBOUNCE_MS, 0, vim.schedule_wrap(flush))
 end
 
---- Watch exactly the directories of the open files and their repos' git dirs
+--- Watch the git dirs of the repos the open files (and the cwd) are in
 function M.sync()
   local want = {}
   local roots = {}
   for _, name in pairs(file_bufs()) do
-    local dir = vim.fs.dirname(name)
-    want[dir] = want[dir] or {}
-    want[dir].files = true
-    local root = Git.dir_root(dir)
+    local root = Git.dir_root(vim.fs.dirname(name))
     if root then
       roots[root] = true
     end
@@ -302,12 +279,11 @@ function M.sync()
   end
   for root in pairs(roots) do
     for i, dir in ipairs(git_dirs(root)) do
-      want[dir] = want[dir] or {}
-      want[dir].root = root
-      want[dir].refs = dir:sub(-11) == "/refs/heads" or nil
-      if i == 1 then
-        want[dir].sig = git_sig(dir)
-      end
+      want[dir] = {
+        root = root,
+        refs = dir:sub(-11) == "/refs/heads" or nil,
+        sig = i == 1 and git_sig(dir) or nil,
+      }
     end
   end
 
@@ -320,7 +296,7 @@ function M.sync()
   for dir, w in pairs(want) do
     local info = watched[dir]
     if info then
-      info.files, info.root, info.refs = w.files, w.root, w.refs
+      info.root, info.refs = w.root, w.refs
     else
       watched[dir] = w
       start(dir, w)
@@ -411,7 +387,7 @@ local function compare(buf)
   end
   vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = disk, desc = "Close the on-disk version" })
   vim.api.nvim_create_autocmd("BufWipeout", {
-    buffer = disk,
+    buf = disk,
     once = true,
     callback = function()
       vim.schedule(function()

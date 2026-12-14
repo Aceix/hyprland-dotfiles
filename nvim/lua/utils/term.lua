@@ -324,6 +324,7 @@ local function configure_win(win)
   wo.cursorline = false
   wo.spell = false
   wo.winfixheight = true
+  wo.winpinned = true -- :only (<leader>wo) keeps the pane
   -- Split off the side bar, the pane inherits its options; edgy's winhighlight
   -- made utils/git_sidebar.lua "scrub" it, which dropped this winbar and
   -- 'winfixheight' and put the sign column back -- a resize of the shell
@@ -505,11 +506,12 @@ function M.adopt(win)
   end
   vim.wo[win].winbar = WINBAR
   vim.wo[win].winfixheight = true
+  vim.wo[win].winpinned = true
   vim.wo[win].winfixwidth = false -- (Trouble's) it spans the editor column
   -- Sized before the old tab goes, and again after for the rows it freed
   -- (maximized). Sized only after, when the old tab was below it (a :lopen),
   -- Neovim's first resize came out a row too tall.
-  api.nvim_win_set_height(win, pane_height())
+  api.nvim_win_resize(win, -1, pane_height())
   drop_stray()
   close_pane(true)
   for _, other in ipairs(list_wins()) do
@@ -520,7 +522,7 @@ function M.adopt(win)
   -- Focused first, like a terminal tab: maximized, the current window keeps a
   -- text line under its winbar, so sized from the code it came out a row short
   api.nvim_set_current_win(win)
-  api.nvim_win_set_height(win, pane_height())
+  api.nvim_win_resize(win, -1, pane_height())
   require("utils.layout").dock()
   -- Like any panel tab, it takes the cursor (Trouble's own default is to stay)
   vim.schedule(function()
@@ -588,7 +590,7 @@ function M.toggle_height()
   local win = M.is_open() and state.win or list_wins()[1]
   if win then
     state.maximized = not state.maximized
-    api.nvim_win_set_height(win, pane_height())
+    api.nvim_win_resize(win, -1, pane_height())
   else
     state.maximized = true
     M.toggle()

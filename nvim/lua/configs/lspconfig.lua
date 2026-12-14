@@ -208,8 +208,7 @@ vim.lsp.enable {
 -- PHP, Rust, shell, Compose and SQL servers are enabled by lua/langs when a
 -- file of theirs is first opened.
 
--- Copilot: as-you-type ghost text (below) and next-edit suggestions
--- (plugins/sidekick.lua). Sign in once with :LspCopilotSignIn. Local only: a
+-- Copilot: next-edit suggestions (plugins/sidekick.lua). Sign in once with :LspCopilotSignIn. Local only: a
 -- remote host would need its own sign-in.
 if not require("remote").is_remote then
   vim.lsp.enable "copilot"
@@ -228,10 +227,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
     end
     if client:supports_method "textDocument/inlayHint" then
       vim.lsp.inlay_hint.enable(true, { bufnr = args.buf })
-    end
-    -- Ghost text; <Tab> accepts (plugins/blink.lua), <leader>ug toggles
-    if client:supports_method "textDocument/inlineCompletion" and vim.g.ghost_text ~= false then
-      vim.lsp.inline_completion.enable(true, { bufnr = args.buf })
     end
   end,
 })

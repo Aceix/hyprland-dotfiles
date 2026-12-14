@@ -72,7 +72,7 @@ local function open_scm()
     return ft == "NeogitStatus"
   end)[1]
   if win then
-    vim.api.nvim_win_set_width(win, M.width())
+    vim.api.nvim_win_resize(win, M.width(), -1)
   end
   return true
 end
@@ -576,6 +576,7 @@ function M.setup()
     end
     wo.winfixwidth = false
     wo.winfixheight = false
+    wo.winpinned = false
     wo.winbar = vim.go.winbar
     wo.winhighlight = ""
     wo.signcolumn = vim.go.signcolumn

@@ -51,11 +51,11 @@ function M.new_editor(buf)
   local win
   if panel then
     win = api.nvim_open_win(buf, true, { split = "above", win = panel })
-    api.nvim_win_set_height(panel, require("utils.term").height())
+    api.nvim_win_resize(panel, -1, require("utils.term").height())
   else
     win = api.nvim_open_win(buf, true, { split = "right", win = -1 })
     if sidebar then
-      api.nvim_win_set_width(sidebar, require("utils.git_sidebar").width())
+      api.nvim_win_resize(sidebar, require("utils.git_sidebar").width(), -1)
     end
   end
   return win
@@ -88,10 +88,10 @@ local function fit_panel(panel)
 
   local above, editor = find(vim.fn.winlayout())
   local keep = above and editor and api.nvim_win_get_height(leaf(above))
-  api.nvim_win_set_height(panel, require("utils.term").height())
+  api.nvim_win_resize(panel, -1, require("utils.term").height())
   if keep then
     local win = leaf(editor)
-    api.nvim_win_set_height(win, api.nvim_win_get_height(win) + api.nvim_win_get_height(leaf(above)) - keep)
+    api.nvim_win_resize(win, -1, api.nvim_win_get_height(win) + api.nvim_win_get_height(leaf(above)) - keep)
   end
 end
 
@@ -166,7 +166,7 @@ function M.dock()
     end
   end
   if width then
-    api.nvim_win_set_width(side[1], width)
+    api.nvim_win_resize(side[1], width, -1)
   end
 
   -- dap-ui keeps its windows' sizes (as of its last open/close) and puts them

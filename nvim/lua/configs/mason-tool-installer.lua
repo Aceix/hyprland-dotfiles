@@ -47,7 +47,7 @@ return {
     "dart-debug-adapter",
     -- Every filetype
     "typos-lsp",
-    -- Copilot: ghost text and next-edit suggestions (plugins/sidekick.lua)
+    -- Copilot: next-edit suggestions (plugins/sidekick.lua)
     {
       "copilot-language-server",
       condition = function()

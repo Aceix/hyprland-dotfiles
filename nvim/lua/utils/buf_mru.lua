@@ -239,7 +239,7 @@ function M.cycle(dir)
 
   -- Clicking or jumping elsewhere cancels, like VS Code losing focus
   api.nvim_create_autocmd("WinLeave", {
-    buffer = buf,
+    buf = buf,
     once = true,
     callback = function()
       if popup and popup.win == win then
