@@ -1,16 +1,22 @@
 -- VS Code's Ctrl+Tab: a popup listing this tab page's tabs, most recently
 -- used first.
 --
--- VS Code commits when Ctrl is released, but a terminal never reports a key
--- release, so the popup is modal instead: Ctrl+Tab opens it on the previous
--- tab (Ctrl+Shift+Tab on the oldest), further presses / Tab / j / k / arrows
--- move the highlight, Enter or 1-9 open, Esc / q cancel. Nothing switches
--- until you confirm, so the order can't shift under you mid-walk.
+-- Hold Ctrl, tap Tab: each press shows the next file straight away (Shift
+-- walks back from the oldest). Let go and keep working. Esc returns to where
+-- you started.
+--
+-- VS Code commits when Ctrl is released, but Nvim drops key-release events
+-- (even under the kitty protocol), so the switch commits on the first other
+-- key, or after COMMIT_MS without a Ctrl+Tab. The order stays frozen until
+-- then, so the walk can't reshuffle under you.
 local M = {}
+
+local COMMIT_MS = 600 -- a re-tap later than this starts a fresh switch
 
 local api = vim.api
 local mru = {} -- bufnrs, most recent first
 local ns = api.nvim_create_namespace "BufMru"
+local popup -- { win, list, idx } while switching; list[1] is where we started
 
 -- "nowrite" is image.nvim's buftype for image files it displays
 local function is_code_buf(buf)
@@ -43,7 +49,9 @@ local group = api.nvim_create_augroup("BufMru", { clear = true })
 api.nvim_create_autocmd("BufEnter", {
   group = group,
   callback = function(ev)
-    touch(ev.buf)
+    if not popup then -- files passed while switching don't count
+      touch(ev.buf)
+    end
   end,
 })
 
@@ -121,52 +129,65 @@ local function render(list)
   return lines, marks, width
 end
 
-local popup -- { win, origin, list } while open
-
-local function close()
-  local p = popup
-  popup = nil
-  if p and api.nvim_win_is_valid(p.win) then
-    api.nvim_win_close(p.win, true)
-  end
-  if p and api.nvim_win_is_valid(p.origin) then
-    api.nvim_set_current_win(p.origin)
-  end
+local function show(b)
+  require("nvchad.tabufline").goto_buf(b)
 end
+local timer = assert(vim.uv.new_timer())
 
-local function open(idx)
+-- Esc goes back to where you started; anything else keeps the file shown
+local function finish(cancel)
   local p = popup
   if not p then
     return
   end
-  local target = p.list[idx or api.nvim_win_get_cursor(p.win)[1]]
-  close()
-  if target and api.nvim_buf_is_valid(target) and target ~= api.nvim_get_current_buf() then
-    require("nvchad.tabufline").goto_buf(target)
+  popup = nil
+  timer:stop()
+  if not cancel then
+    touch(p.list[p.idx])
   end
+  vim.schedule(function()
+    if api.nvim_win_is_valid(p.win) then
+      api.nvim_win_close(p.win, true)
+    end
+    if cancel and api.nvim_buf_is_valid(p.list[1]) then
+      show(p.list[1])
+    end
+  end)
 end
 
-local function move(dir)
+local commit = vim.schedule_wrap(finish) -- the timer passes no args: not a cancel
+
+-- Each Ctrl+Tab shows the file at once and restarts the commit countdown
+local function pick(idx)
   local p = popup
-  local n = #p.list
-  local row = api.nvim_win_get_cursor(p.win)[1]
-  api.nvim_win_set_cursor(p.win, { (row - 1 + dir) % n + 1, 0 })
+  p.idx = (idx - 1) % #p.list + 1
+  api.nvim_win_set_cursor(p.win, { p.idx, 0 })
+  show(p.list[p.idx])
+  timer:start(COMMIT_MS, 0, commit)
 end
 
---- Open the switcher: 1 = start on the previous tab, -1 = on the oldest.
+-- Any key but Ctrl+(Shift+)Tab ends the switch and then does its usual job
+-- in the file now shown
+local cycle_keys = { ["<C-Tab>"] = true, ["<C-S-Tab>"] = true }
+vim.on_key(function(_, typed)
+  if popup and typed and typed ~= "" and not cycle_keys[vim.fn.keytrans(typed)] then
+    finish(typed == "\27")
+  end
+end, ns)
+
+--- Ctrl+Tab: 1 = the previous tab, -1 = the oldest.
 function M.cycle(dir)
   if popup then
-    return move(dir)
+    return pick(popup.idx + dir)
   end
 
-  local cur = api.nvim_get_current_buf()
-  touch(cur)
+  touch(api.nvim_get_current_buf())
   local list = snapshot()
   if #list < 2 then
     return
   end
 
-  -- Leave Insert/Visual so we come back in Normal mode, as VS Code would
+  -- Leave Insert/Visual so we land in Normal mode, as VS Code would
   local mode = api.nvim_get_mode().mode
   if mode:match "^[vV\22sS\19]" then
     api.nvim_feedkeys(api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
@@ -189,8 +210,7 @@ function M.cycle(dir)
 
   width = math.min(math.max(width, 40), vim.o.columns - 4)
   local height = math.min(#list, math.max(vim.o.lines - 6, 1))
-  local origin = api.nvim_get_current_win()
-  local win = api.nvim_open_win(buf, true, {
+  local win = api.nvim_open_win(buf, false, {
     relative = "editor",
     row = math.floor((vim.o.lines - height) / 5),
     col = math.floor((vim.o.columns - width) / 2),
@@ -198,60 +218,18 @@ function M.cycle(dir)
     height = height,
     style = "minimal",
     border = "rounded",
+    focusable = false,
+    zindex = 250,
     title = " Open Tabs ",
     title_pos = "center",
-    footer = " ⏎ open  esc cancel ",
+    footer = " release ctrl to open · esc back ",
     footer_pos = "center",
   })
   vim.wo[win].cursorline = true
   vim.wo[win].winhighlight = "CursorLine:PmenuSel,FloatBorder:FloatBorder"
 
-  popup = { win = win, origin = origin, list = list }
-  local start = dir == 1 and 2 or #list
-  api.nvim_win_set_cursor(win, { start, 0 })
-
-  local function bmap(lhs, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true })
-  end
-  for _, k in ipairs { "<C-Tab>", "<Tab>", "j", "<Down>", "<C-n>" } do
-    bmap(k, function()
-      move(1)
-    end)
-  end
-  for _, k in ipairs { "<C-S-Tab>", "<S-Tab>", "k", "<Up>", "<C-p>" } do
-    bmap(k, function()
-      move(-1)
-    end)
-  end
-  for _, k in ipairs { "<CR>", "<Space>", "l", "<2-LeftMouse>" } do
-    bmap(k, function()
-      open()
-    end)
-  end
-  for _, k in ipairs { "<Esc>", "q", "<C-c>", "h" } do
-    bmap(k, close)
-  end
-  for i = 1, math.min(#list, 9) do
-    bmap(tostring(i), function()
-      open(i)
-    end)
-  end
-
-  -- Clicking or jumping elsewhere cancels, like VS Code losing focus
-  api.nvim_create_autocmd("WinLeave", {
-    buf = buf,
-    once = true,
-    callback = function()
-      if popup and popup.win == win then
-        popup = nil
-        vim.schedule(function()
-          if api.nvim_win_is_valid(win) then
-            api.nvim_win_close(win, true)
-          end
-        end)
-      end
-    end,
-  })
+  popup = { win = win, list = list, idx = 1 }
+  pick(dir == 1 and 2 or #list)
 end
 
 return M

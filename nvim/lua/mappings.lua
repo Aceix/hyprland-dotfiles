@@ -29,11 +29,14 @@ end
 local map = vim.keymap.set
 local call = require "utils.call"
 
--- <Esc> clears the multi-cursors (:h multicursor) when there are any, else the
--- search highlight. NvChad's <C-l> (window right) hides the native clear key.
+-- <Esc> dismisses the newest important alert (utils/alert.lua), else clears
+-- the multi-cursors (:h multicursor) when there are any, else the search
+-- highlight. NvChad's <C-l> (window right) hides the native clear key.
 local MC = vim.api.nvim_create_namespace "nvim.multicursor"
 map("n", "<Esc>", function()
-  if #vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, { limit = 1 }) > 0 then
+  if package.loaded["utils.alert"] and require("utils.alert").dismiss() then
+    return
+  elseif #vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, { limit = 1 }) > 0 then
     vim.api.nvim_buf_clear_namespace(0, MC, 0, -1)
   else
     vim.cmd.nohlsearch()

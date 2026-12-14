@@ -1,6 +1,6 @@
 -- All messages in one centered box: the notifications (fidget's history,
--- since it takes over vim.notify) and the command-line messages (:messages:
--- errors, echoes, print). Oldest first, cursor on the newest; q or <Esc>
+-- where vim.notify sends them, plugins/fidget.lua) and the command-line
+-- messages (:messages: errors, echoes, print). Oldest first, cursor on the newest; q or <Esc>
 -- closes it (utils/float_focus.lua).
 local M = {}
 

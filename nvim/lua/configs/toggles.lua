@@ -146,9 +146,9 @@ return {
       Snacks.indent.enable()
     end,
   },
-  -- Loads hardtime.nvim the first time it's switched on, and from then on at
-  -- startup while it stays on
-  toggle.flag("H", "Habit Hints (hardtime)", "hardtime", false, function(on)
+  -- hardtime.nvim loads with the first file (plugins/hardtime.lua); the
+  -- flag is what it reads then
+  toggle.flag("H", "Habit Hints (hardtime)", "hardtime", true, function(on)
     local hardtime = loaded "hardtime"
     if hardtime then
       hardtime[on and "enable" or "disable"]()

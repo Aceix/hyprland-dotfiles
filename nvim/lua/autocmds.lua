@@ -305,7 +305,7 @@ require("utils.statuscolumn").setup()
 
 -- Plugin panes (the outline, the git panel, quickfix, Trouble, ...):
 -- double-click does what <CR> does there, as in VS Code. Panes that map the
--- double-click themselves (nvim-tree, Neogit, utils/buf_mru.lua) keep theirs,
+-- double-click themselves (nvim-tree, Neogit) keep theirs,
 -- and help keeps its tag jump.
 vim.api.nvim_create_autocmd({ "FileType", "BufWinEnter" }, {
   group = vim.api.nvim_create_augroup("DoubleClickEnter", { clear = true }),

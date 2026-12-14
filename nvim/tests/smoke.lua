@@ -64,6 +64,7 @@ local on_demand = {
   "flutter-tools.nvim",
   "glance.nvim",
   "hardtime.nvim",
+  "typr",
   "image.nvim",
   "inc-rename.nvim",
   "mini.ai",
