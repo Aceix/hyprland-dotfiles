@@ -5,6 +5,9 @@ vim.loader.enable()
 vim.g.base46_cache = vim.fn.stdpath "data" .. "/base46/"
 vim.g.mapleader = " "
 
+-- One sticky warning on a Neovim older than settings.lua's min_nvim
+require("utils.nvim_version").warn_if_old()
+
 -- No-op unless this is a remote-nvim server; see lua/remote/init.lua
 local remote = require "remote"
 remote.server_init()
@@ -63,7 +66,6 @@ end
 
 require "options"
 require "autocmds"
-
 
 vim.schedule(function()
   require "mappings"

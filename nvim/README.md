@@ -18,8 +18,10 @@ Linux: install the same tools with your package manager, plus a C compiler (`gcc
 Then check:
 
 ```sh
-nvim --version    # must be 0.12.5 or newer
+nvim --version    # must be 0.13.0 or newer
 ```
+
+The minimum is `min_nvim` in `lua/settings.lua`. An older Neovim still starts, but shows a warning and some features fail. Remote hosts are offered your local Neovim version when you connect to them.
 
 Set your terminal's font to the Nerd Font you installed, or icons will show as boxes. Kitty or Ghostty is recommended; the VS Code-style shortcuts need one of them.
 

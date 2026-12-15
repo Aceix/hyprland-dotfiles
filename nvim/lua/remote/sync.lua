@@ -59,6 +59,11 @@ function M.track_sessions()
       save_folder(cfg.parent, cfg.folder)
     end
     setup_vars(self, ...)
+    -- On a fresh connect, offer this machine's Neovim when the host's is older
+    if self._rnvim_check_version then
+      self._rnvim_check_version = nil
+      require("remote.version").check(self)
+    end
     -- Treesitter parsers copied from here (data/site, configs/remote-nvim.lua)
     -- only load on the same OS and CPU; other remotes build their own
     local ts = require "utils.ts_parsers"
@@ -83,6 +88,8 @@ function M.track_sessions()
       return attach(other)
     end
     self._rnvim_reconnect = running
+    -- (only a server that isn't running yet can still change version)
+    self._rnvim_check_version = not running
     if not vim.tbl_isempty(get(self.unique_host_id)) then -- a new host is saved later, by the plugin
       self._config_provider:update_workspace_config(self.unique_host_id, { last_used = os.time() })
     end

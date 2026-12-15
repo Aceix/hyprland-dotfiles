@@ -10,4 +10,10 @@ return {
   -- true: fetch the current repo in the background every 3 minutes, like
   -- VS Code's git.autofetch (lua/utils/git_autofetch.lua).
   git_autofetch = true,
+
+  -- The oldest Neovim this config is written for. An older one starts anyway
+  -- but shows one sticky warning (utils/nvim_version.lua); remotes are
+  -- offered this machine's version on connect (remote/version.lua). Raise it
+  -- when the config starts using a newer Neovim's features.
+  min_nvim = "0.13.0",
 }

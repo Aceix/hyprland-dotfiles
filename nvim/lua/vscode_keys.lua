@@ -143,45 +143,75 @@ local function search_selection()
   end
 end
 
-map("n", "<C-d>", primary(function()
-  search_selection()
-  return "viw"
-end), { expr = true, desc = "Select word (again: add next match)" })
-map("x", "<C-d>", primary(function()
-  search_selection()
-  local v, c = vim.fn.getpos "v", vim.fn.getpos "."
-  local start = (v[2] < c[2] or v[2] == c[2] and v[3] < c[3]) and v or c
-  vim.api.nvim_buf_set_extmark(0, MC, start[2] - 1, start[3] - 1, {})
-  return "<Esc>ngn"
-end), { expr = true, desc = "Add cursor at next match" })
-map("x", "<C-S-d>", primary(function()
-  return "<Esc>ngn"
-end), { expr = true, desc = "Skip match" })
-map({ "n", "x" }, "<C-S-l>", primary(function()
-  search_selection()
-  return (vim.fn.mode() == "n" and "" or "<Esc>") .. "zqngv"
-end), { expr = true, desc = "Select all matches" })
+map(
+  "n",
+  "<C-d>",
+  primary(function()
+    search_selection()
+    return "viw"
+  end),
+  { expr = true, desc = "Select word (again: add next match)" }
+)
+map(
+  "x",
+  "<C-d>",
+  primary(function()
+    search_selection()
+    local v, c = vim.fn.getpos "v", vim.fn.getpos "."
+    local start = (v[2] < c[2] or v[2] == c[2] and v[3] < c[3]) and v or c
+    vim.api.nvim_buf_set_extmark(0, MC, start[2] - 1, start[3] - 1, {})
+    return "<Esc>ngn"
+  end),
+  { expr = true, desc = "Add cursor at next match" }
+)
+map(
+  "x",
+  "<C-S-d>",
+  primary(function()
+    return "<Esc>ngn"
+  end),
+  { expr = true, desc = "Skip match" }
+)
+map(
+  { "n", "x" },
+  "<C-S-l>",
+  primary(function()
+    search_selection()
+    return (vim.fn.mode() == "n" and "" or "<Esc>") .. "zqngv"
+  end),
+  { expr = true, desc = "Select all matches" }
+)
 for key, dir in pairs { ["<C-S-Up>"] = "k", ["<C-S-Down>"] = "j" } do
-  map("n", key, primary(function()
-    return "1Q" .. dir
-  end), { expr = true, desc = "Add cursor " .. (dir == "k" and "above" or "below") })
+  map(
+    "n",
+    key,
+    primary(function()
+      return "1Q" .. dir
+    end),
+    { expr = true, desc = "Add cursor " .. (dir == "k" and "above" or "below") }
+  )
 end
 
 -- Cursor undo: drop the newest cursor and go back to it (reselecting its
 -- match). Without cursors it is the smooth half-page scroll
 -- (plugins/neoscroll.lua leaves <C-u> to this).
-map({ "n", "x" }, "<C-u>", primary(function()
-  local newest
-  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, {})) do
-    newest = (not newest or m[1] > newest[1]) and m or newest
-  end
-  if not newest then
-    return "<Cmd>lua require('neoscroll').ctrl_u { duration = 250 }<CR>"
-  end
-  vim.api.nvim_buf_del_extmark(0, MC, newest[1])
-  local go = ("<Cmd>call cursor(%d, %d)<CR>"):format(newest[2] + 1, newest[3] + 1)
-  return vim.fn.mode() == "n" and go or "<Esc>" .. go .. "gn"
-end), { expr = true, desc = "Cursor undo / scroll up" })
+map(
+  { "n", "x" },
+  "<C-u>",
+  primary(function()
+    local newest
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, MC, 0, -1, {})) do
+      newest = (not newest or m[1] > newest[1]) and m or newest
+    end
+    if not newest then
+      return "<Cmd>lua require('neoscroll').ctrl_u { duration = 250 }<CR>"
+    end
+    vim.api.nvim_buf_del_extmark(0, MC, newest[1])
+    local go = ("<Cmd>call cursor(%d, %d)<CR>"):format(newest[2] + 1, newest[3] + 1)
+    return vim.fn.mode() == "n" and go or "<Esc>" .. go .. "gn"
+  end),
+  { expr = true, desc = "Cursor undo / scroll up" }
+)
 
 -- (`c`, not `d`: a Visual `d` isn't replayed at the other cursors)
 map("x", "<BS>", '"_c<Esc>', { desc = "Delete selection" })

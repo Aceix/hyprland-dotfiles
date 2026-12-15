@@ -32,14 +32,15 @@ end
 
 local function check_neovim()
   h.start "Neovim"
-  local v = vim.version()
-  local have = ("%d.%d.%d"):format(v.major, v.minor, v.patch)
-  if vim.fn.has "nvim-0.12" == 0 then
-    h.error(have .. ": this config needs 0.12+")
-  elseif vim.fn.has "nvim-0.12.5" == 0 then
-    h.warn(have .. ": refactoring.nvim (<leader>cx) needs 0.12.5+")
-  else
+  local nv = require "utils.nvim_version"
+  local have = tostring(vim.version())
+  if nv.ok() then
     h.ok(have)
+  else
+    h.error(
+      ("%s: this config is written for %s+ (settings.lua min_nvim)"):format(have, nv.min),
+      "Upgrade Neovim; on a remote, reconnect and accept the upgrade"
+    )
   end
 end
 
