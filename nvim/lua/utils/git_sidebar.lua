@@ -56,7 +56,18 @@ local function close_scm()
 end
 
 local function open_explorer()
-  require("nvim-tree.api").tree.open()
+  local tree = require("nvim-tree.api").tree
+  -- A tree buffer still shown elsewhere (e.g. after :tab split) outlives its
+  -- window here, and nvim-tree then fails to reuse its name (E95): wipe it
+  if not tree.is_visible() then
+    local name = "NvimTree_" .. vim.api.nvim_get_current_tabpage()
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.fs.basename(vim.api.nvim_buf_get_name(buf)) == name then
+        vim.api.nvim_buf_delete(buf, { force = true })
+      end
+    end
+  end
+  tree.open()
 end
 
 local function open_scm()
