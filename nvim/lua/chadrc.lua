@@ -102,6 +102,9 @@ M.base46 = {
   },
 }
 
+-- Parameter hints come from blink.cmp (plugins/blink.lua)
+M.lsp = { signature = false }
+
 M.nvdash = {
   load_on_startup = true,
   buttons = {

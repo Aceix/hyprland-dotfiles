@@ -29,7 +29,7 @@ return {
       { file_pattern = { ".netrc" }, parser = "netrc" },
       { file_pattern = { "*.tfvars" }, parser = "hcl" },
     },
-    -- Its completion switch would load blink.cmp (and LuaSnip) at startup;
+    -- Its completion switch would load blink.cmp at startup;
     -- utils/sensitive.lua turns completion off in these files instead
     integrations = {
       blink = { disable_in_masked = false },
