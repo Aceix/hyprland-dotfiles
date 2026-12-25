@@ -98,6 +98,8 @@ The leader key is `Space`. Press it and wait: a menu shows every shortcut.
 | `Space w` | Window commands (split, move, resize); `Ctrl+w` closes the editor |
 | `Space u` | On/off switches (format on save, inline diagnostics, and so on) |
 
+In the Problems panel (`Space c d d`), select a problem, a file or a severity and press `f` to pick a code action for each problem (`Ctrl+s` skips one; closing the picker, `Esc` `Esc`, stops), or `F` to have an AI agent fix them.
+
 ## Changing the config
 
 - Personal on/off flags: `lua/settings.lua`.

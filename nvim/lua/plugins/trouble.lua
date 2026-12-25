@@ -10,6 +10,17 @@ local edit = {
   },
 }
 
+-- Problems: fix the selected row, a problem or a whole group of them
+-- (utils/problem_fix.lua)
+local function fix(fn, desc)
+  return {
+    action = function(view, ctx)
+      require("utils.problem_fix")[fn](view, ctx)
+    end,
+    desc = desc,
+  }
+end
+
 return {
   "folke/trouble.nvim",
   cmd = "Trouble",
@@ -24,6 +35,7 @@ return {
           { "severity", format = "{severity_icon} {severity} {count}" },
           { "filename", format = "{file_icon} {basename} {count}" },
         },
+        keys = { f = fix("code_action", "Fix: Code Action"), F = fix("ai", "Fix: AI Agent") },
       },
       qflist = { keys = edit },
       loclist = { keys = edit },
