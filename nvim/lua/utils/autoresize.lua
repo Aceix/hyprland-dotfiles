@@ -18,14 +18,10 @@ M.enabled = true
 -- Code buffers that still shouldn't be resized like an editor split
 local exclude_ft = { gitcommit = true }
 
--- "nowrite" is image.nvim's buftype for image files it displays
+local Win = require "utils.win"
+
 local function is_code_win(win)
-  if api.nvim_win_get_config(win).relative ~= "" then
-    return false
-  end
-  local buf = api.nvim_win_get_buf(win)
-  local bt = vim.bo[buf].buftype
-  return (bt == "" or bt == "nowrite") and vim.bo[buf].buflisted and not exclude_ft[vim.bo[buf].filetype]
+  return Win.is_code_win(win) and not exclude_ft[Win.ft(win)]
 end
 
 local leaves, extent = require("utils.wintree").leaves, require("utils.wintree").extent

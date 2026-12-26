@@ -13,6 +13,7 @@
 -- with the same tab bar, and showing a terminal again puts the pane back.
 
 local api = vim.api
+local Win = require "utils.win"
 
 local M = {}
 
@@ -361,41 +362,10 @@ local function ensure_pane()
   return state.win
 end
 
--- A "code window": holds a real, listed file buffer and isn't floating. This
--- deliberately excludes the pane itself and every plugin panel (nvim-tree,
--- Trouble, outline, quickfix, help, ...), none of which are 'buflisted'.
--- "nowrite" is image.nvim's buftype for image files it displays.
-local function is_code_win(win)
-  if not api.nvim_win_is_valid(win) or win == state.win then
-    return false
-  end
-  if api.nvim_win_get_config(win).relative ~= "" then
-    return false
-  end
-  local buf = api.nvim_win_get_buf(win)
-  local bt = vim.bo[buf].buftype
-  return (bt == "" or bt == "nowrite") and vim.bo[buf].buflisted
-end
-
--- Where the cursor should land when the pane goes away: the window we came from
--- if it still qualifies, else the first code window in the tab, else nil (leave
--- it to Neovim).
-local function pick_code_win()
-  local prev = vim.fn.win_getid(vim.fn.winnr "#")
-  if prev ~= 0 and is_code_win(prev) then
-    return prev
-  end
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if is_code_win(win) then
-      return win
-    end
-  end
-end
-
 ---@param keep_cursor? boolean leave the cursor where it is unless it's in the pane
 local function close_pane(keep_cursor)
   local in_pane = M.is_open() and api.nvim_get_current_win() == state.win
-  local target = M.is_open() and (in_pane or not keep_cursor) and pick_code_win() or nil
+  local target = M.is_open() and (in_pane or not keep_cursor) and Win.pick_code_win { exclude = state.win } or nil
 
   -- (refused for a tab page's last window: then the pane stays, and stays ours)
   if M.is_open() and not pcall(api.nvim_win_close, state.win, false) then
@@ -416,13 +386,7 @@ end
 --- it's in the pane or a plugin panel, so a buffer switch lands there instead.
 --- Stays put when there's no code window to go to.
 function M.focus_code_win()
-  if is_code_win(api.nvim_get_current_win()) then
-    return
-  end
-  local target = pick_code_win()
-  if target then
-    api.nvim_set_current_win(target)
-  end
+  Win.focus_code_win { exclude = state.win }
 end
 
 --- Open a brand new terminal as an extra tab in the pane, started in `cwd`
@@ -540,6 +504,16 @@ end
 --- The bottom panel's height: everything while maximized, else the last one it
 --- was resized to (kept across restarts), else 30%.
 M.height = pane_height
+
+--- Whether the bottom panel is currently maximized
+function M.is_maximized()
+  return state.maximized
+end
+
+--- Whether the bottom panel is on screen (terminal pane or a list)
+function M.is_panel_open()
+  return M.is_open() or #list_wins() > 0
+end
 
 --- Whether `buf` is the tab currently on screen in the pane.
 function M.is_showing(buf)
@@ -789,18 +763,15 @@ api.nvim_create_autocmd("BufWinEnter", {
       if not (M.is_open() and api.nvim_win_get_buf(state.win) == args.buf) or is_term(args.buf) then
         return
       end
-      local cursor = api.nvim_win_get_cursor(state.win)
-      local target = pick_code_win() or require("utils.layout").new_editor(args.buf)
-      api.nvim_win_set_buf(target, args.buf)
-      pcall(api.nvim_win_set_cursor, target, cursor)
-      prune()
-      if state.active then
-        api.nvim_win_set_buf(state.win, state.active)
-        configure_win(state.win)
-      else
-        close_pane()
-      end
-      api.nvim_set_current_win(target)
+      require("utils.layout").redirect_foreign_buf(state.win, args.buf, function(win)
+        prune()
+        if state.active then
+          api.nvim_win_set_buf(win, state.active)
+          configure_win(win)
+        else
+          close_pane()
+        end
+      end)
     end)
   end,
 })

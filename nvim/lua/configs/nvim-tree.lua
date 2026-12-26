@@ -144,6 +144,17 @@ M.config = function(_, opts)
       api.tree.find_file { buf = buf }
     end
   end
+  local function sync_target_win()
+    local Win = require "utils.win"
+    local lib = require "nvim-tree.lib"
+    local win = lib.target_winid
+    if
+      not Win.is_code_win(win, { allow_nvdash = true })
+      or vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage()
+    then
+      lib.target_winid = Win.pick_code_win { allow_nvdash = true }
+    end
+  end
   local group = vim.api.nvim_create_augroup("NvimTreeConfig", { clear = true })
   vim.api.nvim_create_autocmd("BufEnter", {
     group = group,
@@ -151,9 +162,18 @@ M.config = function(_, opts)
       reveal(ev.buf)
     end,
   })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    callback = function()
+      if vim.bo.filetype == "NvimTree" then
+        sync_target_win()
+      end
+    end,
+  })
   -- Unless opened unfocused, the tree's window is current here; the file is
   -- in the one it opened from
   api.events.subscribe(api.events.Event.TreeOpen, function()
+    sync_target_win()
     local win = vim.bo.filetype == "NvimTree" and vim.fn.win_getid(vim.fn.winnr "#") or 0
     if vim.api.nvim_win_is_valid(win) or win == 0 then
       reveal(vim.api.nvim_win_get_buf(win))

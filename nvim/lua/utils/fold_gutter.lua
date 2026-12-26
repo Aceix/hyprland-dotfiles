@@ -90,6 +90,68 @@ end
 -- every redraw, a smooth scroll included)
 local heads = {}
 
+local function line_hls(buf, line, row)
+  local hls = {}
+  for _, c in ipairs(vim.treesitter.get_captures(buf, row)) do
+    if c.capture ~= "spell" and c.capture ~= "nospell" then
+      local hl = "@" .. c.capture .. "." .. c.lang
+      for col = c.row < row and 1 or c.col + 1, c.end_row > row and #line or c.end_col do
+        hls[col] = hl
+      end
+    end
+  end
+  return hls
+end
+
+-- Emit 1-indexed inclusive [from, to] of `line` in runs of one highlight group
+local function slice_chunks(line, hls, tab, from, to, out)
+  local col = from
+  while col <= to do
+    local stop = col
+    while stop < to and hls[stop + 1] == hls[col] do
+      stop = stop + 1
+    end
+    out[#out + 1] = { (line:sub(col, stop):gsub("\t", tab)), hls[col] }
+    col = stop + 1
+  end
+end
+
+-- Overlay mask spans from camouflage on 0-indexed `row`, if the buffer is
+-- masked (never loads camouflage).
+local function camouflage_spans(buf, row)
+  local state = package.loaded["camouflage.state"]
+  if not (state and state.is_buffer_masked(buf)) then
+    return nil
+  end
+  local spans = {}
+  local guard = package.loaded["camouflage.guard"]
+  local namespaces = guard and { guard.namespace, state.namespace } or { state.namespace }
+  for _, ns in ipairs(namespaces) do
+    local ok, marks = pcall(vim.api.nvim_buf_get_extmarks, buf, ns, { row, 0 }, { row, -1 }, { details = true })
+    if ok then
+      for _, m in ipairs(marks) do
+        local d = m[4]
+        if d.virt_text_pos == "overlay" and d.virt_text and d.virt_text[1] then
+          spans[#spans + 1] = {
+            col = m[3],
+            end_col = d.end_col or (m[3] + vim.fn.strdisplaywidth(d.virt_text[1][1])),
+            text = d.virt_text[1][1],
+            hl = d.virt_text[1][2],
+            prio = d.priority or 0,
+          }
+        end
+      end
+    end
+  end
+  if #spans == 0 then
+    return nil
+  end
+  table.sort(spans, function(a, b)
+    return a.col < b.col or (a.col == b.col and a.prio > b.prio)
+  end)
+  return spans
+end
+
 -- The line's text in runs of one highlight group each: the last treesitter
 -- capture on a byte wins, as the highlighter draws it
 local function fold_head(buf, lnum)
@@ -104,25 +166,9 @@ local function fold_head(buf, lnum)
   end
 
   local line, row = vim.fn.getline(lnum), lnum - 1
-  local hls = {}
-  for _, c in ipairs(vim.treesitter.get_captures(buf, row)) do
-    if c.capture ~= "spell" and c.capture ~= "nospell" then
-      local hl = "@" .. c.capture .. "." .. c.lang
-      for col = c.row < row and 1 or c.col + 1, c.end_row > row and #line or c.end_col do
-        hls[col] = hl
-      end
-    end
-  end
+  local hls = line_hls(buf, line, row)
   local chunks, tab = {}, string.rep(" ", vim.bo[buf].tabstop)
-  local col = 1
-  while col <= #line do
-    local stop = col
-    while stop < #line and hls[stop + 1] == hls[col] do
-      stop = stop + 1
-    end
-    chunks[#chunks + 1] = { (line:sub(col, stop):gsub("\t", tab)), hls[col] }
-    col = stop + 1
-  end
+  slice_chunks(line, hls, tab, 1, #line, chunks)
   -- (no colours yet usually means the parser hasn't run: ask again next time)
   if next(hls) or not vim.treesitter.highlighter.active[buf] then
     cached[lnum] = chunks
@@ -130,10 +176,33 @@ local function fold_head(buf, lnum)
   return chunks
 end
 
---- First line with its syntax highlighting, then "… N lines"
+local function masked_fold_head(buf, lnum, spans)
+  local line, row = vim.fn.getline(lnum), lnum - 1
+  local hls = line_hls(buf, line, row)
+  local chunks, tab = {}, string.rep(" ", vim.bo[buf].tabstop)
+  local pos = 1
+  for _, s in ipairs(spans) do
+    local s_col = s.col + 1
+    if s_col >= pos then
+      if s_col > pos then
+        slice_chunks(line, hls, tab, pos, math.min(s_col - 1, #line), chunks)
+      end
+      chunks[#chunks + 1] = { s.text, s.hl }
+      pos = math.max(pos, s.end_col + 1)
+    end
+  end
+  if pos <= #line then
+    slice_chunks(line, hls, tab, pos, #line, chunks)
+  end
+  return chunks
+end
+
+--- First line with its syntax highlighting (and secret masks), then "… N lines"
 function M.foldtext()
+  local buf = vim.api.nvim_get_current_buf()
   local lnum = vim.v.foldstart
-  local chunks = vim.list_slice(fold_head(vim.api.nvim_get_current_buf(), lnum))
+  local spans = camouflage_spans(buf, lnum - 1)
+  local chunks = spans and masked_fold_head(buf, lnum, spans) or vim.list_slice(fold_head(buf, lnum))
   table.insert(chunks, { ("  … %d lines"):format(vim.v.foldend - lnum + 1), "Comment" })
   return chunks
 end

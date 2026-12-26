@@ -11,6 +11,7 @@
 local M = {}
 
 local api = vim.api
+local Win = require "utils.win"
 
 -- Upper-case g: vars so shada ('!') keeps them, like the side bar's width
 ---@return "left"|"right"
@@ -50,26 +51,8 @@ local focus_next = false
 -- outline.nvim takes the current window as the one to outline, so open it
 -- from a code window, never from the side bar
 local function code_win()
-  local function usable(win)
-    if not api.nvim_win_is_valid(win) or api.nvim_win_get_config(win).relative ~= "" then
-      return false
-    end
-    local bo = vim.bo[api.nvim_win_get_buf(win)]
-    return bo.buftype == "" and bo.buflisted
-  end
   local cur = api.nvim_get_current_win()
-  if usable(cur) then
-    return cur
-  end
-  local prev = vim.fn.win_getid(vim.fn.winnr "#")
-  if usable(prev) then
-    return prev
-  end
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if usable(win) then
-      return win
-    end
-  end
+  return Win.is_code_win(cur) and cur or Win.pick_code_win()
 end
 
 local function open_now(focus)
@@ -215,6 +198,8 @@ function M.setup()
         local win = vim.fn.bufwinid(ev.buf)
         if win ~= -1 and M.dock() == "right" then
           vim.wo[win].winbar = "%!v:lua.require'utils.outline_dock'.winbar()"
+          vim.wo[win].winpinned = true
+          require("utils.layout").dock()
         end
       end)
       local win = restore_win

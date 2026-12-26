@@ -128,7 +128,7 @@ map("n", "<leader>fp", call("utils.project_picker", "switch_project"), { desc = 
 -- pane when it's focused in Normal mode.
 local buf_mru = require "utils.buf_mru"
 local function buf_cycle(dir)
-  if vim.bo.buftype == "terminal" or require("utils.term").is_panel_win(vim.api.nvim_get_current_win()) then
+  if require("utils.term").is_panel_win(vim.api.nvim_get_current_win()) then
     require("utils.term").cycle(dir)
   else
     buf_mru.cycle(dir)
@@ -149,7 +149,7 @@ do
   for _, name in ipairs { "goto_buf", "next", "prev" } do
     local switch = tl[name]
     tl[name] = function(...)
-      require("utils.term").focus_code_win()
+      require("utils.win").focus_code_win { create = true }
       return switch(...)
     end
   end
@@ -397,6 +397,7 @@ map("n", "<leader>uf", call("utils.autoresize", "toggle"), { desc = "Toggle Wind
 map("n", "<leader>um", call("utils.maximize", "toggle"), { desc = "Maximize Split Window" })
 map("n", "<leader>ui", call("utils.svg_preview", "toggle"), { desc = "Toggle SVG Code/Preview" })
 map("n", "<leader>un", call("utils.messages", "show"), { desc = "Show All Messages" })
+map("n", "<leader>uL", call("utils.layout_menu", "open"), { desc = "Customize Layout" })
 -- On/off switches (utils/toggle.lua): <leader>u + key
 require("utils.toggle").setup(require "configs.toggles")
 

@@ -191,7 +191,7 @@ function M.cycle(dir)
   local mode = api.nvim_get_mode().mode
   if mode:match "^[vV\22sS\19]" then
     api.nvim_feedkeys(api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-  elseif mode:match "^i" then
+  elseif mode:match "^[it]" then
     vim.cmd.stopinsert()
   end
 

@@ -62,8 +62,14 @@ return {
   },
   opts = function()
     return {
-      -- Agents' edits already reload through 'autoread' (utils/autoreload.lua)
-      cli = { watch = false, tools = vim.tbl_extend("error", { agy = agy }, sbx_tools()) },
+      -- Agents' edits already reload through 'autoread' (utils/autoreload.lua).
+      -- winpinned keeps the pane on :only (<leader>wo), like the sidebar and
+      -- bottom terminal; utils/layout.lua redirects foreign buffers out of it.
+      cli = {
+        watch = false,
+        win = { wo = { winpinned = true } },
+        tools = vim.tbl_extend("error", { agy = agy }, sbx_tools()),
+      },
     }
   end,
 }

@@ -38,6 +38,7 @@ return {
   },
   config = function(_, opts)
     require("camouflage").setup(opts)
+    require("utils.camouflage_diff").setup(opts)
 
     -- The first time a file's secrets get masked, say how to see them
     -- (picker previews are scratch buffers: no hint there)

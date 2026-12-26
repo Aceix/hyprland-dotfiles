@@ -40,18 +40,43 @@ local function close_explorer()
   end
 end
 
+local scm_closing = {}
+
 local function close_scm()
-  -- Neogit's own close keeps fold/cursor state for the next open
-  local status = package.loaded["neogit"] and require("neogit.buffers.status").instance()
-  if status then
-    status:close()
+  local scm_wins = find_wins(function(ft)
+    return ft == "NeogitStatus" or ft == "gitpanel"
+  end)
+  -- Neogit's status:close() keeps fold/cursor state for the next open, and
+  -- schedules util.safe_win_close(winid, false). Closing the same window
+  -- synchronously here makes that scheduled close fail and fall back to `:b#`
+  -- in whichever window is focused (NvimTree).
+  if package.loaded["neogit"] then
+    local Status = require "neogit.buffers.status"
+    for _, win in ipairs(scm_wins) do
+      if ft_of(win) == "NeogitStatus" and not scm_closing[win] then
+        local status = Status.instance(vim.fn.getcwd(vim.fn.win_id2win(win)))
+          or (M.root() and Status.instance(M.root()))
+          or Status.instance()
+        if status and status.buffer and vim.api.nvim_buf_is_valid(status.buffer.handle) then
+          local winnr = vim.fn.bufwinnr(status.buffer.handle)
+          if winnr ~= -1 then
+            local winid = vim.fn.win_getid(winnr)
+            scm_closing[winid] = true
+            status:close()
+            vim.schedule(function()
+              scm_closing[winid] = nil
+            end)
+          else
+            status:close()
+          end
+        end
+      end
+    end
   end
-  for _, win in
-    ipairs(find_wins(function(ft)
-      return ft == "NeogitStatus" or ft == "gitpanel"
-    end))
-  do
-    pcall(vim.api.nvim_win_close, win, false)
+  for _, win in ipairs(scm_wins) do
+    if not scm_closing[win] then
+      pcall(vim.api.nvim_win_close, win, false)
+    end
   end
 end
 
@@ -142,28 +167,9 @@ end
 -- === Opening files from the sidebar =========================================
 
 -- A window in the editor area to open files in: the previous window if it is
--- one, else the first ordinary file window, else a fresh split.
+-- one, else the first ordinary file window, else nil.
 local function editor_win()
-  local function usable(win)
-    if win == 0 or not vim.api.nvim_win_is_valid(win) then
-      return false
-    end
-    if vim.api.nvim_win_get_config(win).relative ~= "" or M.is_sidebar_win(win) then
-      return false
-    end
-    local buf = vim.api.nvim_win_get_buf(win)
-    return vim.bo[buf].buftype == "" or vim.bo[buf].filetype == "nvdash"
-  end
-
-  local prev = vim.fn.win_getid(vim.fn.winnr "#")
-  if usable(prev) then
-    return prev
-  end
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if usable(win) then
-      return win
-    end
-  end
+  return Win.pick_code_win { allow_nvdash = true }
 end
 
 -- Open a file in the editor area, leaving the sidebar where it is (VS Code
@@ -177,7 +183,7 @@ function M.open_in_editor(path, lnum)
   if win then
     vim.api.nvim_set_current_win(win)
   else
-    vim.cmd "botright vsplit"
+    require("utils.layout").new_editor()
   end
   vim.cmd.edit(vim.fn.fnameescape(path))
   if lnum then
@@ -301,6 +307,9 @@ function M.refresh_diff()
         vim.bo[buf].modifiable = true
         vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
         vim.bo[buf].modifiable = false
+        if package.loaded["utils.camouflage_diff"] then
+          require("utils.camouflage_diff").refresh_buf(buf, true)
+        end
       end
     end
   end
@@ -362,7 +371,7 @@ function M.open_diff(path, kind, opts)
   if editor then
     vim.api.nvim_set_current_win(editor)
   else
-    vim.cmd "botright vsplit"
+    require("utils.layout").new_editor()
   end
 
   local right_win = vim.api.nvim_get_current_win()
@@ -375,13 +384,13 @@ function M.open_diff(path, kind, opts)
   else
     -- Staged side, or a file deleted from the working tree
     local spec = kind == "staged" and ":" .. rel or nil
-    local buf = scratch(("git://%s/%s (%s)"):format(root, rel, right_label), spec and git_show(root, spec), path)
+    local buf = scratch(("git://%s/(%s)/%s"):format(root, right_label, rel), spec and git_show(root, spec), path)
     vim.api.nvim_win_set_buf(right_win, buf)
     s.bufs[#s.bufs + 1] = buf
     s.specs[buf] = spec
   end
 
-  local left_buf = scratch(("git://%s/%s (%s)"):format(root, old_rel, left_label), git_show(root, left_spec), path)
+  local left_buf = scratch(("git://%s/(%s)/%s"):format(root, left_label, old_rel), git_show(root, left_spec), path)
   s.bufs[#s.bufs + 1] = left_buf
   s.specs[left_buf] = left_spec
   vim.cmd "leftabove vsplit"
@@ -547,13 +556,23 @@ function M.setup()
 
       vim.schedule(function()
         if ft == "NvimTree" then
+          if not vim.api.nvim_buf_is_valid(ev.buf) or vim.fn.bufwinid(ev.buf) == -1 then
+            return
+          end
           M.mode = "explorer"
           close_scm()
         else
+          if not vim.api.nvim_buf_is_valid(ev.buf) then
+            return
+          end
+          local win = vim.fn.bufwinid(ev.buf)
+          if win == -1 then
+            return
+          end
           M.mode = "scm"
           -- Neogit's window has its own highlight namespace, which overrides
           -- 'winhighlight': give it the side bar's edge there (configs/edgy.lua)
-          local ns = vim.api.nvim_get_hl_ns { winid = vim.fn.bufwinid(ev.buf) }
+          local ns = vim.api.nvim_get_hl_ns { winid = win }
           if ns > 0 then
             vim.api.nvim_set_hl(ns, "WinSeparator", { link = "NvimTreeWinSeparator" })
           end
