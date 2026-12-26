@@ -40,7 +40,7 @@ end
 local suggested = {}
 local function suggest()
   local root = project.root()
-  if not root or suggested[root] or M.dismissed(root) then
+  if not root or suggested[root] or M.dismissed(root) or not require("utils.trust").is_trusted(root) then
     return
   end
   suggested[root] = true
@@ -48,6 +48,7 @@ local function suggest()
     ("%s has a Dev Container configuration.\n<leader>rD → Reopen in Container"):format(vim.fs.basename(root))
   )
 end
+M.suggest = suggest
 
 -- After a config is saved: a container running from it needs a rebuild
 local function on_config_saved(path)

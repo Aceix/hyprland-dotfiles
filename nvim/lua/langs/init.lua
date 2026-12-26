@@ -106,7 +106,10 @@ local function buffers(name)
   end, vim.api.nvim_list_bufs())
 end
 
-function M.activate(name)
+function M.activate(name, buf)
+  if not require("utils.trust").is_trusted(buf or vim.api.nvim_get_current_buf()) then
+    return
+  end
   if active[name] then
     return
   end
@@ -151,7 +154,7 @@ function M.setup()
     group = vim.api.nvim_create_augroup("Langs", { clear = true }),
     pattern = patterns,
     callback = function(ev)
-      M.activate(by_filetype[ev.match])
+      M.activate(by_filetype[ev.match], ev.buf)
     end,
   })
 end

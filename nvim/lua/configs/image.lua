@@ -5,10 +5,10 @@ return {
     markdown = {
       enabled = true,
       clear_in_insert_mode = false,
-      download_remote_images = true, -- Automatically pulls down online URL image pathways
+      download_remote_images = false, -- Avoid tracking pixels, SSRF, and untrusted payloads into ImageMagick
       only_render_image_at_cursor = false,
     },
-    neorg = { enabled = true },
+    neorg = { enabled = true, download_remote_images = false },
   },
   max_width = 100,
   max_height = 12,

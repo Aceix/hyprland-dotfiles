@@ -163,6 +163,7 @@ M.ui = {
 
     order = {
       "remote",
+      "trust",
       "mode",
       "file",
       "git",

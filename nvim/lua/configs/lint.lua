@@ -9,7 +9,11 @@ return function()
   vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "InsertLeave" }, {
     group = vim.api.nvim_create_augroup("Lint", { clear = true }),
     callback = function(ev)
-      if not lint.linters_by_ft[vim.bo[ev.buf].filetype] or vim.b[ev.buf].bigfile then
+      if
+        not lint.linters_by_ft[vim.bo[ev.buf].filetype]
+        or vim.b[ev.buf].bigfile
+        or not require("utils.trust").is_trusted(ev.buf)
+      then
         return
       end
       timer:start(

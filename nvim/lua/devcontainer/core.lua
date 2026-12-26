@@ -127,17 +127,31 @@ local START = {
     or "systemctl --user enable --now podman.socket",
 }
 
-local function devpod_install()
+local DEVPOD_VERSION = "v0.6.15"
+local DEVPOD_SHA256 = {
+  ["linux-amd64"] = "cc50bce09229d5a6d448ac1d4494327f4b8f7a20321e5fcee3bfec1aef0d20c5",
+  ["linux-arm64"] = "9226161e0c9f5a45d0f8d1778f940498e787b650f0e0fcf3c29f1f67e7a3f272",
+  ["darwin-amd64"] = "1205fc8626d9daa011479ded3ce7271359714f0d011acfcf739adf90901a6ee8",
+  ["darwin-arm64"] = "0c50934f4199732ff37e89708bc5c028ecda75d854a151cb2644e4ba39f4d7f7",
+}
+
+local function devpod_platform()
   local machine = vim.uv.os_uname().machine or ""
-  local asset = ("devpod-%s-%s"):format(
-    vim.fn.has "mac" == 1 and "darwin" or "linux",
-    (machine == "aarch64" or machine == "arm64") and "arm64" or "amd64"
-  )
+  local os_name = vim.fn.has "mac" == 1 and "darwin" or "linux"
+  local arch = (machine == "aarch64" or machine == "arm64") and "arm64" or "amd64"
+  return os_name, arch, os_name .. "-" .. arch
+end
+
+local function devpod_install()
+  local os_name, _, platform = devpod_platform()
+  local asset = "devpod-" .. platform
+  local sha = DEVPOD_SHA256[platform]
   local bin = vim.fn.shellescape(PRIVATE)
+  local check_cmd = os_name == "darwin" and "shasum -a 256 -c -" or "sha256sum -c -"
   return {
     "mkdir -p " .. vim.fn.shellescape(vim.fs.dirname(PRIVATE)),
-    ("curl -fL https://github.com/loft-sh/devpod/releases/latest/download/%s -o %s"):format(asset, bin),
-    "chmod +x " .. bin,
+    ("curl -fL https://github.com/loft-sh/devpod/releases/download/%s/%s -o %s"):format(DEVPOD_VERSION, asset, bin),
+    ("printf '%%s  %%s\\n' '%s' %s | %s && chmod +x %s"):format(sha, bin, check_cmd, bin),
   }
 end
 
@@ -188,10 +202,53 @@ end
 
 local function show_missing(what)
   local text = M.install_text(what)
-  if pcall(vim.fn.setreg, "+", text) then
-    text = text .. "\nCommands copied to the clipboard."
-  end
   vim.notify(text, vim.log.levels.WARN, { title = "Remote: missing dependencies" })
+end
+
+--- Check GitHub for a newer DevPod release and print the upgrade command and
+--- published SHA-256 digest (if available) for manual review.
+function M.upgrade_devpod()
+  local os_name, _, platform = devpod_platform()
+  local asset_name = "devpod-" .. platform
+  M.notify("Checking GitHub for the latest DevPod release…")
+  proc.run(
+    { "curl", "-fsSL", "--max-time", "15", "https://api.github.com/repos/loft-sh/devpod/releases/latest" },
+    function(out)
+      if out.code ~= 0 then
+        return M.notify("Couldn't check DevPod releases: " .. proc.error_text(out), vim.log.levels.ERROR)
+      end
+      local ok, release = pcall(vim.json.decode, out.stdout or "")
+      if not ok or type(release) ~= "table" or not release.tag_name then
+        return M.notify("Unexpected GitHub release response for DevPod", vim.log.levels.ERROR)
+      end
+      local latest = release.tag_name
+      if latest == DEVPOD_VERSION then
+        return M.notify(("DevPod pin is up to date (%s)."):format(DEVPOD_VERSION))
+      end
+      local digest
+      for _, asset in ipairs(release.assets or {}) do
+        if asset.name == asset_name and type(asset.digest) == "string" then
+          digest = asset.digest:match "^sha256:(%x+)$"
+          break
+        end
+      end
+      local bin = vim.fn.shellescape(PRIVATE)
+      local check_cmd = os_name == "darwin" and "shasum -a 256 -c -" or "sha256sum -c -"
+      local lines = {
+        ("DevPod update available: pinned %s -> latest %s"):format(DEVPOD_VERSION, latest),
+        "",
+        ("curl -fL https://github.com/loft-sh/devpod/releases/download/%s/%s -o %s"):format(latest, asset_name, bin),
+      }
+      if digest then
+        lines[#lines + 1] = ("printf '%%s  %%s\\n' '%s' %s | %s && chmod +x %s"):format(digest, bin, check_cmd, bin)
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = ('core.lua pin: DEVPOD_VERSION = "%s", ["%s"] = "%s"'):format(latest, platform, digest)
+      else
+        lines[#lines + 1] = "(No SHA-256 digest published on GitHub for this release; verify checksum before chmod +x.)"
+      end
+      vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO, { title = "DevPod Upgrade" })
+    end
+  )
 end
 
 -- DevPod's docker provider runs whichever engine answered (DOCKER_PATH), so

@@ -20,7 +20,7 @@ return {
       -- a Linux host.
       config = {
         base = vim.fn.stdpath "config",
-        dirs = "*",
+        dirs = { "init.lua", "lazy-lock.json", "lua" },
         compression = { enabled = true },
       },
       -- Parts of data/ worth having there, each only if it exists here

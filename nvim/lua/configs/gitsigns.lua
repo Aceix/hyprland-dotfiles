@@ -29,6 +29,9 @@ return {
   preview_config = { border = "rounded" },
 
   on_attach = function(bufnr)
+    if not require("utils.trust").is_trusted(bufnr) then
+      return false
+    end
     local gs = require "gitsigns"
     local function map(mode, lhs, rhs, desc)
       vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })

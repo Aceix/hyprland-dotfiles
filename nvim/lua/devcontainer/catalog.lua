@@ -108,20 +108,55 @@ function M.collection(kind, cb)
   end)
 end
 
+-- Reject archives containing symlinks, hardlinks, device nodes, absolute paths,
+-- or parent-directory (`..`) traversal segments before extraction.
+local function safe_tar_entries(tar, cb)
+  core.run({ "tar", "-tvf", tar }, function(list)
+    if list.code ~= 0 then
+      return cb(false, core.error_text(list))
+    end
+    for line in (list.stdout or ""):gmatch "[^\r\n]+" do
+      local mode = line:sub(1, 1)
+      if mode ~= "-" and mode ~= "d" then
+        return cb(false, "template archive contains unsafe entry type (" .. mode .. ")")
+      end
+      if line:find(" -> ", 1, true) then
+        return cb(false, "template archive contains symlink")
+      end
+      local entry = line:match "%s(%S+)$"
+      if entry then
+        if entry:sub(1, 1) == "/" or entry == ".." or entry:match "^%.%./" or entry:match "/%.%./" or entry:match "/%.%.$" then
+          return cb(false, "template archive contains unsafe path: " .. entry)
+        end
+      end
+    end
+    cb(true)
+  end)
+end
+
 -- cb(dir) with the template's files extracted into a fresh temp dir, or cb(nil, err)
 function M.template(id, cb)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   pull("devcontainers/templates/" .. id, dir .. ".tar", function(tar, err)
     if not tar then
+      vim.fn.delete(dir, "rf")
       return cb(nil, err)
     end
-    core.run({ "tar", "-xf", tar, "-C", dir }, function(out)
-      os.remove(tar)
-      if out.code ~= 0 then
-        return cb(nil, core.error_text(out))
+    safe_tar_entries(tar, function(ok, check_err)
+      if not ok then
+        os.remove(tar)
+        vim.fn.delete(dir, "rf")
+        return cb(nil, check_err)
       end
-      cb(dir)
+      core.run({ "tar", "-xf", tar, "-C", dir }, function(out)
+        os.remove(tar)
+        if out.code ~= 0 then
+          vim.fn.delete(dir, "rf")
+          return cb(nil, core.error_text(out))
+        end
+        cb(dir)
+      end)
     end)
   end)
 end

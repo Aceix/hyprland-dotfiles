@@ -14,9 +14,13 @@ local get, save_folder, server_for, attach = folders.get, folders.save_folder, f
 local function mirror_config(p)
   local dir = p._remote_neovim_config_path
   -- Never rm -rf anything but this workspace's config dir
-  assert(dir:find("/workspaces/" .. p._remote_workspace_id .. "/.config/", 1, true), "Unexpected config path " .. dir)
+  assert(
+    not dir:find("[%c]") and dir:find("/workspaces/" .. p._remote_workspace_id .. "/.config/", 1, true),
+    "Unexpected config path " .. dir
+  )
   local new, old = dir .. ".new", dir .. ".old"
-  p:run_command(("rm -rf %s %s && mkdir -p %s"):format(new, old, new), "Preparing a clean copy of the config")
+  local qdir, qnew, qold = vim.fn.shellescape(dir), vim.fn.shellescape(new), vim.fn.shellescape(old)
+  p:run_command(("rm -rf %s %s && mkdir -p %s"):format(qnew, qold, qnew), "Preparing a clean copy of the config")
   p:upload(
     p._local_path_to_remote_neovim_config,
     new,
@@ -24,7 +28,7 @@ local function mirror_config(p)
     require("remote-nvim").config.remote.copy_dirs.config.compression
   )
   p:run_command(
-    ("if [ -e %s ]; then mv %s %s; fi && mv %s %s && rm -rf %s"):format(dir, dir, old, new, dir, old),
+    ("if [ -e %s ]; then mv %s %s; fi && mv %s %s && rm -rf %s"):format(qdir, qdir, qold, qnew, qdir, qold),
     "Replacing the old config"
   )
 end
@@ -214,13 +218,13 @@ function M.refresh(host_id)
     -- Same environment the server runs in (see _launch_remote_neovim_server)
     local sync = table.concat({
       ("XDG_CONFIG_HOME=%s XDG_DATA_HOME=%s XDG_STATE_HOME=%s XDG_CACHE_HOME=%s NVIM_APPNAME=%s"):format(
-        p._remote_xdg_config_path,
-        p._remote_xdg_data_path,
-        p._remote_xdg_state_path,
-        p._remote_xdg_cache_path,
-        remote_nvim.config.remote.app_name
+        vim.fn.shellescape(p._remote_xdg_config_path),
+        vim.fn.shellescape(p._remote_xdg_data_path),
+        vim.fn.shellescape(p._remote_xdg_state_path),
+        vim.fn.shellescape(p._remote_xdg_cache_path),
+        vim.fn.shellescape(remote_nvim.config.remote.app_name)
       ),
-      p:_remote_neovim_binary_path(),
+      vim.fn.shellescape(p:_remote_neovim_binary_path()),
       "--headless",
       '"+Lazy! install"',
       '"+Lazy! restore"',

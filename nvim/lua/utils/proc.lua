@@ -28,4 +28,28 @@ function M.error_text(out)
   return text ~= "" and text or ("exit code " .. tostring(out.code))
 end
 
+--- Shell-escapes every element of `argv` and joins them with spaces.
+function M.shell_join(argv)
+  return table.concat(vim.tbl_map(vim.fn.shellescape, argv), " ")
+end
+
+--- Escapes single quotes for a single-quoted Vimscript string literal.
+function M.vim_sq(str)
+  return (tostring(str):gsub("'", "''"))
+end
+
+--- Escapes backslashes and double quotes for an AppleScript string literal.
+function M.applescript_str(str)
+  return (tostring(str):gsub("\\", "\\\\"):gsub('"', '\\"'))
+end
+
+--- Builds a GVariant string-array literal of file:// URIs with `'` encoded.
+function M.gvariant_uri_list(paths)
+  local items = vim.tbl_map(function(p)
+    local uri = vim.uri.from_fname(p):gsub("'", "%%27")
+    return "'" .. uri .. "'"
+  end, paths)
+  return "[" .. table.concat(items, ", ") .. "]"
+end
+
 return M

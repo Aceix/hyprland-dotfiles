@@ -19,6 +19,14 @@ local function fetch(manual)
   if not root then
     return manual and notify("Not inside a git repository", vim.log.levels.WARN)
   end
+  if not require("utils.trust").is_trusted(root) then
+    if manual then
+      require("utils.trust").require_trusted(root, function()
+        fetch(true)
+      end)
+    end
+    return
+  end
   if running[root] then
     return manual and notify "Already fetching…"
   end

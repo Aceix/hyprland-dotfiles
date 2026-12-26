@@ -228,6 +228,10 @@ M.remote = function()
     or ""
 end
 
+M.trust = function()
+  return vim.b[stbufnr()].restricted_readonly and "%#St_Anomaly# 󰌾 Restricted " or ""
+end
+
 -- Native multi-cursors in this buffer (:h multicursor), the primary included
 local MC = vim.api.nvim_create_namespace "nvim.multicursor"
 M.multicursor = function()

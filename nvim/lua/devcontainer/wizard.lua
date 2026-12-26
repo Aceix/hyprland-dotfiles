@@ -12,11 +12,50 @@ local MAIN = ".devcontainer/devcontainer.json"
 -- The template's own metadata and docs, not project files
 local SKIP = { ["devcontainer-template.json"] = true, ["README.md"] = true, ["NOTES.md"] = true }
 
+-- Escape a string value for safe insertion inside JSON/JSONC string literals.
+local function json_escape(str)
+  return (
+    tostring(str)
+      :gsub("\\", "\\\\")
+      :gsub('"', '\\"')
+      :gsub("\n", "\\n")
+      :gsub("\r", "\\r")
+      :gsub("\t", "\\t")
+      :gsub("[%z\1-\31]", function(c)
+        return ("\\u%04x"):format(c:byte())
+      end)
+  )
+end
+
+-- Reject absolute paths, Windows drive prefixes, NUL bytes, and `..` segments.
+function M.safe_rel_path(rel)
+  if type(rel) ~= "string" or rel == "" or rel:find("\0", 1, true) then
+    return false
+  end
+  if rel:sub(1, 1) == "/" or rel:sub(1, 1) == "\\" or rel:match "^%a:" then
+    return false
+  end
+  local norm = rel:gsub("\\", "/")
+  for seg in norm:gmatch "[^/]+" do
+    if seg == ".." then
+      return false
+    end
+  end
+  return true
+end
+
 -- ${templateOption:<id>} → its value, in any template file
-function M.substitute(text, values)
+function M.substitute(text, values, is_json)
   return (
     text:gsub("%${templateOption:([%w_%-]+)}", function(id)
-      return values[id] ~= nil and tostring(values[id]) or ""
+      local v = values[id]
+      if v == nil then
+        return ""
+      end
+      if is_json and type(v) == "string" then
+        return json_escape(v)
+      end
+      return tostring(v)
     end)
   )
 end
@@ -32,11 +71,15 @@ function M.targets(meta, root, name)
       end
     end
   end
+  local norm_root = vim.fs.normalize(root):gsub("/+$", "")
   local out = {}
   for _, rel in ipairs(meta.files or {}) do
-    if not SKIP[rel] and not optional(rel) then
+    if not SKIP[rel] and not optional(rel) and M.safe_rel_path(rel) then
       local to = name and rel:gsub("^%.devcontainer/", ".devcontainer/" .. name .. "/") or rel
-      out[#out + 1] = { rel = rel, to = to, path = root .. "/" .. to, main = rel == MAIN }
+      local dest = vim.fs.normalize(norm_root .. "/" .. to)
+      if M.safe_rel_path(to) and vim.startswith(dest, norm_root .. "/") then
+        out[#out + 1] = { rel = rel, to = to, path = dest, main = rel == MAIN }
+      end
     end
   end
   return out
@@ -139,10 +182,11 @@ function M.apply(dir, meta, root, values, refs, name)
   local files = {}
   for _, t in ipairs(M.targets(meta, root, name)) do
     local src = dir .. "/" .. t.rel
-    local stat = vim.uv.fs_stat(src)
+    local stat = vim.uv.fs_lstat(src)
     if stat and stat.type == "file" then
       local f = assert(io.open(src, "rb"))
-      local text = M.substitute(f:read "*a", values)
+      local is_json = t.main or (t.to:match "%.jsonc?$" ~= nil)
+      local text = M.substitute(f:read "*a", values, is_json)
       f:close()
       if t.main then
         text = M.merge_features(text, refs)

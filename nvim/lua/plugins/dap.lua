@@ -4,6 +4,8 @@ local function dap(fn)
   return call("dap", fn)
 end
 
+local guard = require("utils.trust").guard
+
 -- Breakpoint edits go through persistent-breakpoints so they survive restarts
 local function bp(fn)
   return call("persistent-breakpoints.api", fn)
@@ -18,7 +20,7 @@ local spec = {
     vim.api.nvim_create_autocmd("BufReadPost", {
       group = vim.api.nvim_create_augroup("DapSavedBreakpoints", { clear = true }),
       callback = function()
-        if package.loaded.dap then
+        if package.loaded.dap or not require("utils.trust").is_trusted(vim.fn.getcwd()) then
           return true
         end
         local name = vim.fn.getcwd():gsub("/", "_") .. ".json"
@@ -55,9 +57,9 @@ local spec = {
     { "<leader>dX", bp "clear_all_breakpoints", desc = "Clear All Breakpoints" },
 
     -- Session
-    { "<leader>dc", dap "continue", desc = "Continue/Start Debugging" },
-    { "<leader>dl", dap "run_last", desc = "Run Last" },
-    { "<leader>dR", dap "restart", desc = "Restart" },
+    { "<leader>dc", guard(dap "continue"), desc = "Continue/Start Debugging" },
+    { "<leader>dl", guard(dap "run_last"), desc = "Run Last" },
+    { "<leader>dR", guard(dap "restart"), desc = "Restart" },
     { "<leader>dp", dap "pause", desc = "Pause" },
     { "<leader>dx", dap "terminate", desc = "Terminate" },
 
@@ -94,9 +96,9 @@ local spec = {
 -- VS Code debug keys, only with settings.vscode_keys (lazy-load dap on press)
 if require("settings").vscode_keys then
   vim.list_extend(spec.keys, {
-    { "<F5>", dap "continue", desc = "Debug: Start/Continue" },
+    { "<F5>", guard(dap "continue"), desc = "Debug: Start/Continue" },
     { "<S-F5>", dap "terminate", desc = "Debug: Stop" },
-    { "<C-S-F5>", dap "restart", desc = "Debug: Restart" },
+    { "<C-S-F5>", guard(dap "restart"), desc = "Debug: Restart" },
     { "<F6>", dap "pause", desc = "Debug: Pause" },
     { "<F9>", bp "toggle_breakpoint", desc = "Debug: Toggle Breakpoint" },
     { "<F10>", dap "step_over", desc = "Debug: Step Over" },

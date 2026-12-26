@@ -173,18 +173,20 @@ function M.open(proj, flags)
     return core.notify("No devcontainer.json in this folder or above it", vim.log.levels.WARN)
   end
   pick_config(proj, function(cfg)
-    local session = project_session(proj.root, cfg)
-    if flags.reset and not confirm_reset(session.unique_host_id) then
-      return
-    end
-    local flag = flags.reset and "--reset" or flags.rebuild and "--recreate" or nil
-    if not flag and session:is_remote_server_running() then
-      local port = session:get_local_neovim_server_port()
-      if port then
-        return client.open(port, { provider = "devpod", host = session.host }, session)
+    require("utils.trust").require_trusted(proj.root, function()
+      local session = project_session(proj.root, cfg)
+      if flags.reset and not confirm_reset(session.unique_host_id) then
+        return
       end
-    end
-    restart_workspace(session, flag)
+      local flag = flags.reset and "--reset" or flags.rebuild and "--recreate" or nil
+      if not flag and session:is_remote_server_running() then
+        local port = session:get_local_neovim_server_port()
+        if port then
+          return client.open(port, { provider = "devpod", host = session.host }, session)
+        end
+      end
+      restart_workspace(session, flag)
+    end)
   end)
 end
 
@@ -333,7 +335,7 @@ function M.forward_ports(session, server_port)
   local data = cfg and project.read(cfg.path)
   for _, port in ipairs(data and data.forwardPorts or {}) do
     if type(port) == "number" then
-      require("utils.port_forward").forward(server_port, port)
+      require("utils.port_forward").forward(server_port, port, { auto = true })
     end
   end
 end

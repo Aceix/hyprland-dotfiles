@@ -19,7 +19,7 @@ return {
   opts = {
     -- (`vim.b.completion = false` still switches single buffers off)
     enabled = function()
-      return not blocked_buftype[vim.bo.buftype]
+      return not blocked_buftype[vim.bo.buftype] and not vim.b.restricted_readonly
     end,
 
     snippets = { preset = "default" },

@@ -7,7 +7,8 @@
 -- masks Telescope previews, grep result rows, quickfix lists and git diffs,
 -- which show a secret file's contents before it was ever opened. (The files
 -- themselves still load it early, for `nvim .env`.)
-local files = { ".env", ".env.*", "*.env", ".envrc", "credentials", ".netrc", "*.tfvars" }
+local sensitive = require "utils.sensitive"
+local files = sensitive.camouflage_files()
 
 local function events(event)
   return vim.tbl_map(function(pattern)
@@ -23,12 +24,7 @@ return {
     { "<leader>uR", "<cmd>CamouflageReveal<cr>", desc = "Reveal Secrets on This Line" },
   },
   opts = {
-    patterns = {
-      { file_pattern = { ".env", ".env.*", "*.env", ".envrc" }, parser = "env" },
-      { file_pattern = { "credentials" }, parser = "properties" },
-      { file_pattern = { ".netrc" }, parser = "netrc" },
-      { file_pattern = { "*.tfvars" }, parser = "hcl" },
-    },
+    patterns = sensitive.camouflage_patterns(),
     -- Its completion switch would load blink.cmp at startup;
     -- utils/sensitive.lua turns completion off in these files instead
     integrations = {

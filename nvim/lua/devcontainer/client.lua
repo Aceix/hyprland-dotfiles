@@ -198,7 +198,9 @@ end
 local function tell_return(port, cb, tries)
   tries = tries or 5
   local addr = vim.v.servername
-  local expr = ("luaeval('(function(a) vim.g.devcontainer_return = a; return a end)(_A)', '%s')"):format(addr)
+  local expr = ("luaeval('(function(a) vim.g.devcontainer_return = a; return a end)(_A)', '%s')"):format(
+    require("utils.proc").vim_sq(addr)
+  )
   require("remote").remote_expr(server(port), expr, function(out)
     if vim.trim(out.stdout or "") == addr then
       return cb(true)

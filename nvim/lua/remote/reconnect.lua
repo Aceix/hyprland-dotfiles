@@ -245,6 +245,20 @@ local function watchdog_start()
   end
 end
 
+local function confirm_tcp_fallback(host_label, reason)
+  if #vim.api.nvim_list_uis() == 0 then
+    return false
+  end
+  local msg = table.concat({
+    ("%s: %s."):format(host_label, reason),
+    "",
+    ("Falling back to TCP exposes an UNAUTHENTICATED loopback port (127.0.0.1) on %s"):format(host_label),
+    "that ANY local user on that host can connect to and execute commands as you.",
+    ("Use TCP fallback for %s?"):format(host_label),
+  }, "\n")
+  return vim.fn.confirm(msg, "&Cancel (recommended)\n&Use TCP for this host", 1, "Warning") == 2
+end
+
 function M.secure_launch()
   local Provider = require "remote-nvim.providers.provider"
   local run_command = Provider.run_command
@@ -299,11 +313,14 @@ function M.secure_launch()
     local key = vim.fn.sha256(host):sub(1, 16)
     local new_cmd, new_opts = M.socket_launch(cmd, extra_opts or "", self._remote_neovim_home .. "/run/" .. key)
     if not new_cmd then
+      if confirm_tcp_fallback(self.host or host, "remote-nvim's launch command changed shape") then
+        return run_command(self, cmd, desc, extra_opts, exit_cb, ...)
+      end
       vim.notify(
-        "remote-nvim's launch command changed shape; using its default TCP listener.\nCheck remote/reconnect.lua socket_launch.",
+        "Aborted remote launch to avoid unauthenticated TCP fallback.\nCheck remote/reconnect.lua socket_launch.",
         vim.log.levels.WARN
       )
-      return run_command(self, cmd, desc, extra_opts, exit_cb, ...)
+      return
     end
 
     sessions[key] = self
@@ -351,16 +368,23 @@ function M.secure_launch()
           timer:close()
         end
         if refused then
-          local hosts = read_json(tcp_hosts_file)
-          hosts[host] = true
-          util.write_json(tcp_hosts_file, hosts)
           self:stop_neovim()
-          vim.notify(
-            ("%s doesn't allow forwarding to a Unix socket. It'll use TCP from now on; run :RemoteStart again."):format(
-              self.host
-            ),
-            vim.log.levels.WARN
-          )
+          if confirm_tcp_fallback(self.host or host, "does not allow forwarding to a Unix socket") then
+            local hosts = read_json(tcp_hosts_file)
+            hosts[host] = true
+            util.write_json(tcp_hosts_file, hosts)
+            vim.notify(
+              ("%s will use TCP fallback from now on; run :RemoteStart again."):format(self.host),
+              vim.log.levels.WARN
+            )
+          else
+            vim.notify(
+              ("Cancelled TCP fallback for %s. Enable AllowStreamLocalForwarding on the host to connect safely."):format(
+                self.host
+              ),
+              vim.log.levels.WARN
+            )
+          end
         end
       end)
     )

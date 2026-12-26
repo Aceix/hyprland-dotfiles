@@ -56,7 +56,7 @@ map("n", "<leader>e", call("utils.git_sidebar", "show", "explorer"), { desc = "S
 -- ... except onto Copilot's next-edit suggestion when one is showing: jump to
 -- it, then apply it (plugins/sidekick.lua)
 map("n", "<Tab>", function()
-  if package.loaded.sidekick then
+  if package.loaded.sidekick and not vim.b.restricted_readonly then
     require("sidekick").nes_jump_or_apply()
   end
 end, { desc = "Next Edit Suggestion: Jump / Apply" })
@@ -270,7 +270,12 @@ end
 map({ "n", "v" }, "<leader>ca", code_action, { desc = "Code Action" })
 map("n", "<leader>cr", rename, { expr = true, desc = "Rename Symbol" })
 map("n", "<leader>cl", vim.lsp.codelens.run, { desc = "Run Code Lens" })
-map({ "n", "v" }, "<leader>cf", call("conform", "format", { lsp_format = "fallback" }), { desc = "Format Code" })
+map(
+  { "n", "v" },
+  "<leader>cf",
+  require("utils.trust").guard(call("conform", "format", { lsp_format = "fallback" })),
+  { desc = "Format Code" }
+)
 
 -- Symbols (<leader>co / <leader>cO, the outline, are in plugins/outline.lua)
 map("n", "<leader>cs", "<cmd>Telescope lsp_document_symbols<cr>", { desc = "Document Symbols" })

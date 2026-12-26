@@ -43,9 +43,19 @@ local ts_inlay_hints = {
 
 vim.lsp.config("vtsls", {
   filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
+  before_init = function(_, config)
+    local trusted = require("utils.trust").is_trusted(config.root_dir)
+    config.settings = config.settings or {}
+    config.settings.vtsls = config.settings.vtsls or {}
+    config.settings.vtsls.autoUseWorkspaceTsdk = trusted
+    local plugins = config.settings.vtsls.tsserver and config.settings.vtsls.tsserver.globalPlugins
+    if type(plugins) == "table" and plugins[1] then
+      plugins[1].enableForWorkspaceTypeScriptVersions = trusted
+    end
+  end,
   settings = {
     vtsls = {
-      autoUseWorkspaceTsdk = true,
+      autoUseWorkspaceTsdk = false,
       tsserver = {
         globalPlugins = {
           {
@@ -53,7 +63,7 @@ vim.lsp.config("vtsls", {
             location = vue_plugin,
             languages = { "vue" },
             configNamespace = "typescript",
-            enableForWorkspaceTypeScriptVersions = true,
+            enableForWorkspaceTypeScriptVersions = false,
           },
         },
       },

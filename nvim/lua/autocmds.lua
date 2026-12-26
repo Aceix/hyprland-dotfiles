@@ -1,5 +1,9 @@
 require "nvchad.autocmds"
 
+-- Workspace Trust & Restricted Mode: must run before session restore, exrc,
+-- langs, and autofetch so untrusted folders open read-only with tools off.
+require("utils.trust").setup()
+
 -- `nvim .` puts the project directory in the arglist and in a listed buffer.
 -- :mksession always writes the arglist (`$argadd .`), so it came back on every
 -- restore as a blank tab named after the project that opened nvim-tree full

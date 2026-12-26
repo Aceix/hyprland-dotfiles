@@ -47,7 +47,7 @@ local function reveal(t)
     "/org/freedesktop/FileManager1",
     "--method",
     "org.freedesktop.FileManager1.ShowItems",
-    "['" .. vim.uri.from_fname(t.path) .. "']",
+    require("utils.proc").gvariant_uri_list { t.path },
     "",
   }, {}, function(res)
     if res.code ~= 0 then

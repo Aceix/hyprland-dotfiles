@@ -78,7 +78,7 @@ local function stop(key)
   end
 end
 
-local function open(link, port, here)
+local function open(link, port, here, opts)
   local s = link.session
   local key = s.host .. ":" .. port
   if forwards[key] then
@@ -88,14 +88,37 @@ local function open(link, port, here)
     return tell(link, "Too many forwarded ports; stop some with :RemoteForwardStop", vim.log.levels.WARN, here)
   end
 
-  local ex = s.executor or {}
+  local needs_confirm = (not here or (opts and opts.auto)) and not link.allow_all_forwards
+  if needs_confirm then
+    if #vim.api.nvim_list_uis() == 0 then
+      return tell(
+        link,
+        ("Port forward %d denied: no local UI attached to confirm."):format(port),
+        vim.log.levels.WARN,
+        here
+      )
+    end
+    local choice = vim.fn.confirm(
+      ("Allow %s to forward remote port %d to 127.0.0.1:%d?"):format(s.host, port, port),
+      "&Allow once\nAllow &all this session\n&Deny",
+      3,
+      "Question"
+    )
+    if choice == 2 then
+      link.allow_all_forwards = true
+    elseif choice ~= 1 then
+      return tell(link, ("Port forward %d denied locally"):format(port), vim.log.levels.WARN, here)
+    end
+  end
+
   -- Same binary and options as the session's own connection (keys, jump
   -- hosts, ports); BatchMode since nobody here can answer a prompt
   -- exec: stopping the job then stops ssh itself, not just the shell
-  local cmd = (
-    "exec %s %s -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "
-    .. "-o ConnectTimeout=10 -N -L 127.0.0.1:%d:localhost:%d %s"
-  ):format(ex.ssh_binary or "ssh", ex.ssh_conn_opts or "", port, port, vim.fn.shellescape(s.host))
+  local fopts = (
+    "-o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "
+    .. "-o ConnectTimeout=10 -N -L 127.0.0.1:%d:localhost:%d"
+  ):format(port, port)
+  local cmd = "exec " .. require("remote.util").ssh_command(s, fopts)
   local f = { host = s.host, port = port, link = link, here = here }
   local ok, job = pcall(vim.system, { "sh", "-c", cmd }, { text = true, stdin = false }, function(out)
     vim.schedule(function()
@@ -242,10 +265,10 @@ end
 
 --- Forwards `port` from the server at localhost:`server_port` (linked above),
 --- e.g. a devcontainer's forwardPorts once it's open
-function M.forward(server_port, port)
+function M.forward(server_port, port, opts)
   local link = links[tonumber(server_port)]
   if link and valid_port(port) then
-    open(link, port, true)
+    open(link, port, true, opts)
   end
 end
 

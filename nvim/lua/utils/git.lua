@@ -13,7 +13,7 @@ function M.run(args, opts, cb)
     cb, opts = opts, nil
   end
   opts = vim.tbl_extend("keep", { env = M.env }, opts or {})
-  local cmd = { "git", "--no-pager" }
+  local cmd = { "git", "--no-pager", "-c", "core.fsmonitor=false" }
   vim.list_extend(cmd, args)
   return require("utils.proc").run(cmd, opts, cb)
 end

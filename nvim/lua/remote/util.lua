@@ -53,13 +53,21 @@ M.SSH_OPTS = "-o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ConnectTimeo
 -- and connection options
 function M.ssh_command(s, opts, cmd)
   local ex = s.executor or {}
-  return ("%s %s %s %s %s"):format(
-    ex.ssh_binary or "ssh",
-    ex.ssh_conn_opts or "",
-    opts,
-    vim.fn.shellescape(s.host),
-    cmd
-  )
+  local parts = {
+    vim.fn.shellescape(ex.ssh_binary or "ssh"),
+  }
+  if ex.ssh_conn_opts and ex.ssh_conn_opts ~= "" then
+    parts[#parts + 1] = ex.ssh_conn_opts
+  end
+  if opts and opts ~= "" then
+    parts[#parts + 1] = opts
+  end
+  parts[#parts + 1] = "--"
+  parts[#parts + 1] = vim.fn.shellescape(s.host)
+  if cmd and cmd ~= "" then
+    parts[#parts + 1] = cmd
+  end
+  return table.concat(parts, " ")
 end
 
 -- Runs `code` (with `args` as ...) on the server at `addr`, fire-and-forget.

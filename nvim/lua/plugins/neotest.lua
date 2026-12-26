@@ -1,5 +1,7 @@
 -- Test runner framework with per-language adapters, see
 -- https://github.com/nvim-neotest/neotest
+local guard = require("utils.trust").guard
+
 return {
   "nvim-neotest/neotest",
   dependencies = {
@@ -44,37 +46,37 @@ return {
   keys = {
     {
       "<leader>cTt",
-      function()
+      guard(function()
         require("neotest").run.run()
-      end,
+      end),
       desc = "Test Nearest",
     },
     {
       "<leader>cTf",
-      function()
+      guard(function()
         require("neotest").run.run(vim.fn.expand "%")
-      end,
+      end),
       desc = "Test Current File",
     },
     {
       "<leader>cTA",
-      function()
+      guard(function()
         require("neotest").run.run(vim.uv.cwd())
-      end,
+      end),
       desc = "Test Whole Suite",
     },
     {
       "<leader>cTl",
-      function()
+      guard(function()
         require("neotest").run.run_last()
-      end,
+      end),
       desc = "Test Rerun Last",
     },
     {
       "<leader>cTd",
-      function()
+      guard(function()
         require("neotest").run.run { strategy = "dap" }
-      end,
+      end),
       desc = "Test Debug Nearest",
     },
     {
@@ -114,9 +116,9 @@ return {
     },
     {
       "<leader>cTw",
-      function()
+      guard(function()
         require("neotest").watch.toggle(vim.fn.expand "%")
-      end,
+      end),
       desc = "Test Watch File",
     },
   },

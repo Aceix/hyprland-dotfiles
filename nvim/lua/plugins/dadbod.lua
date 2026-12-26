@@ -19,4 +19,7 @@ return {
     -- run with <leader>cf-style explicit keys, not on every save
     vim.g.db_ui_execute_on_save = 0
   end,
+  config = function()
+    require("utils.fs").mkdir_private(vim.g.db_ui_save_location)
+  end,
 }

@@ -43,10 +43,12 @@ vim.opt.keymodel = "startsel"
 -- dropped: empty and terminal windows are torn down in PersistenceSavePre.)
 vim.opt.sessionoptions = "curdir,folds,help,tabpages,winsize"
 
--- Project-local config: a `.nvim.lua` in the project root runs once it has
--- been trusted (the prompt on first sight, or :trust). utils/exrc.lua covers
--- projects switched to mid-session.
-vim.o.exrc = true
+-- Disable modelines so untrusted files cannot switch filetype or options
+vim.o.modeline = false
+
+-- Project-local config: delegated to utils/exrc.lua, which checks Workspace
+-- Trust (utils/trust.lua) and then vim.secure.read() on startup and DirChanged.
+vim.o.exrc = false
 
 -- The copy made while a file is being written goes to the state dir, not next
 -- to the file (the default tries "." first, which trips file watchers)

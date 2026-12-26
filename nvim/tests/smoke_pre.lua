@@ -17,3 +17,8 @@ vim.g.ui_entered = true
 
 -- utils/mason_ensure.lua records what it would install instead of installing
 vim.g.mason_ensure_dry = true
+
+-- Pre-trust the smoke test workspace so language/LSP/camouflage checks run in trusted mode
+if vim.env.SMOKE_DIR then
+  vim.g.trusted_dirs = { vim.env.SMOKE_DIR }
+end

@@ -13,7 +13,7 @@ local dirs_file = vim.fn.stdpath "data" .. "/remote-nvim-dirs.json"
 -- cd the remote server into `dir` before the UI attaches. expand() runs on the
 -- remote, so ~ is the remote home.
 local function remote_cd(server, dir, done)
-  local expr = ("execute('cd ' .. fnameescape(expand('%s')))"):format(dir:gsub("'", "''"))
+  local expr = ("execute('cd ' .. fnameescape(expand('%s')))"):format(require("utils.proc").vim_sq(dir))
   remote_expr(server, expr, function(out)
     local err = vim.trim((out.stdout or "") .. (out.stderr or ""))
     if out.code ~= 0 or err ~= "" then
@@ -34,7 +34,7 @@ end
 -- Lists the sub-folders of `dir` on the remote, through the remote server
 -- itself, so no extra SSH round trip. Calls back with (absolute path, names).
 local function remote_ls(server, dir, done)
-  local p = ("fnamemodify(expand('%s'), ':p')"):format(dir:gsub("'", "''"))
+  local p = ("fnamemodify(expand('%s'), ':p')"):format(require("utils.proc").vim_sq(dir))
   local expr = (
     "json_encode({'path': %s, 'dirs': map(globpath(%s, '*/', 0, 1) + globpath(%s, '.[^.]*/', 0, 1),"
     .. " {_, d -> fnamemodify(d, ':h:t')})})"
@@ -191,13 +191,14 @@ function M.open_client(port, workspace)
     require("utils.port_forward").link(session, port)
   end
   if workspace.provider == "devpod" and session then
+    require("devcontainer.runtime").forward_ports(session, port)
     local ok, client = pcall(require, "devcontainer.client")
     local called, opened
     if ok then
       called, opened = pcall(client.open, port, workspace, session)
     end
     if called and opened then
-      return require("devcontainer.runtime").forward_ports(session, port)
+      return
     end
     vim.notify("Couldn't open the Dev Container in this window; using a remote UI tab.", vim.log.levels.WARN)
   end

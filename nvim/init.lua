@@ -23,7 +23,23 @@ local lazypath = vim.fn.stdpath "data" .. "/lazy/lazy.nvim"
 
 if not vim.uv.fs_stat(lazypath) then
   local repo = "https://github.com/folke/lazy.nvim.git"
-  vim.fn.system { "git", "clone", "--filter=blob:none", repo, "--branch=stable", lazypath }
+  local commit
+  local lockfile = vim.fn.stdpath "config" .. "/lazy-lock.json"
+  local f = io.open(lockfile, "r")
+  if f then
+    local ok, lock = pcall(vim.json.decode, f:read "*a")
+    f:close()
+    local c = ok and type(lock) == "table" and lock["lazy.nvim"] and lock["lazy.nvim"].commit
+    if type(c) == "string" and #c == 40 and c:match "^%x+$" then
+      commit = c
+    end
+  end
+  if commit then
+    vim.fn.system { "git", "clone", "--filter=blob:none", "--no-checkout", repo, lazypath }
+    vim.fn.system { "git", "-C", lazypath, "checkout", "--quiet", commit }
+  else
+    vim.fn.system { "git", "clone", "--filter=blob:none", repo, "--branch=stable", lazypath }
+  end
 end
 
 vim.opt.rtp:prepend(lazypath)

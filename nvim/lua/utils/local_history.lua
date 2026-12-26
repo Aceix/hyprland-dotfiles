@@ -19,7 +19,7 @@ local function init()
   if vim.uv.fs_stat(M.dir .. "/.git") then
     return
   end
-  vim.fn.mkdir(M.dir, "p")
+  require("utils.fs").mkdir_private(M.dir)
   for _, args in ipairs {
     { "init", "-q" },
     { "config", "--local", "user.email", "file-history@noemail.com" },

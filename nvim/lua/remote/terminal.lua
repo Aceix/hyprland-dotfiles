@@ -97,7 +97,7 @@ local function client_script()
 end
 
 local function float_client(client)
-  require("remote-nvim.ui").float_term(table.concat(client, " "), function(code)
+  require("remote-nvim.ui").float_term(require("utils.proc").shell_join(client), function(code)
     if code ~= 0 then
       vim.notify(("Remote client exited with code %s"):format(code), vim.log.levels.ERROR)
     end
@@ -190,12 +190,13 @@ function M.open_tab(port, workspace, folder, session)
     end
   elseif vim.env.TERM_PROGRAM == "ghostty" then
     -- Ghostty >= 1.3 AppleScript; the first run may ask for Automation access
+    local proc = require "utils.proc"
     local script = ([[
       tell application "Ghostty"
         set cfg to new surface configuration
         set command of cfg to "%s"
         new tab in front window with configuration cfg
-      end tell]]):format(table.concat(client, " "))
+      end tell]]):format(proc.applescript_str(proc.shell_join(client)))
     launch("Ghostty", { "osascript", "-e", script }, client)
   else
     float_client(client)

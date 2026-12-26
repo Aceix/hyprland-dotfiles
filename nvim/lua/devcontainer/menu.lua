@@ -569,6 +569,9 @@ local COMMANDS = {
   log = with_target(function(t)
     runtime().log(t)
   end),
+  ["upgrade-devpod"] = function()
+    core.upgrade_devpod()
+  end,
 }
 
 -- === Popups ==================================================================

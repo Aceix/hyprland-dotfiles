@@ -69,7 +69,7 @@ return function()
   local function attach()
     local root = find_root(0)
 
-    if not root then
+    if not root or not require("utils.trust").is_trusted(root) then
       return
     end
 

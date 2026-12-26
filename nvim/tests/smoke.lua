@@ -789,6 +789,98 @@ local function run()
     end
   end
 
+  -- 7d. Security hardening
+  do
+    -- Modeline disabled
+    check(vim.o.modeline == false, "security: vim.o.modeline should be false")
+    check(vim.o.exrc == false, "security: vim.o.exrc should be false (delegated to utils/exrc.lua)")
+
+    -- Restricted Mode & Workspace Trust lifecycle
+    local trust = require "utils.trust"
+    local untrusted_dir = vim.fn.tempname()
+    vim.fn.mkdir(untrusted_dir, "p")
+    local untrusted_file = untrusted_dir .. "/sample.lua"
+    vim.fn.writefile({ "local x = 1" }, untrusted_file)
+    check(not trust.is_trusted(untrusted_dir), "trust: temp dir unexpectedly trusted")
+    vim.cmd.edit(vim.fn.fnameescape(untrusted_file))
+    local ubuf = vim.api.nvim_get_current_buf()
+    check(vim.bo[ubuf].readonly == true, "trust: untrusted buffer is not readonly")
+    check(vim.bo[ubuf].modifiable == false, "trust: untrusted buffer is modifiable")
+    check(vim.b[ubuf].restricted_readonly == true, "trust: restricted_readonly flag not set")
+    check(vim.b[ubuf].completion == false, "trust: completion not disabled in untrusted buffer")
+    check(
+      vim.lsp.start { name = "smoke-blocked", cmd = { "true" }, root_dir = untrusted_dir } == nil,
+      "trust: vim.lsp.start was not blocked in untrusted workspace"
+    )
+    trust.trust(untrusted_dir)
+    check(trust.is_trusted(untrusted_dir), "trust: dir not trusted after trust.trust()")
+    check(vim.bo[ubuf].readonly == false, "trust: buffer stayed readonly after trusting")
+    check(vim.bo[ubuf].modifiable == true, "trust: buffer stayed nomodifiable after trusting")
+    check(vim.b[ubuf].restricted_readonly == nil, "trust: restricted_readonly not cleared after trusting")
+    trust.untrust(untrusted_dir)
+    check(not trust.is_trusted(untrusted_dir), "trust: dir stayed trusted after trust.untrust()")
+    pcall(vim.api.nvim_buf_delete, ubuf, { force = true })
+    vim.fn.delete(untrusted_dir, "rf")
+
+    -- Unified utils/sensitive.lua + camouflage.nvim
+    local sensitive = require "utils.sensitive"
+    for _, p in ipairs {
+      "/repo/prod.env",
+      "/repo/.envrc",
+      "/repo/prod.tfvars",
+      "/home/u/.npmrc",
+      "/repo/.gitlab.nvim",
+      "/repo/credentials",
+      "/repo/server.pem",
+      "/home/u/.local/share/nvim/db_ui/connections.json",
+    } do
+      check(sensitive.is(p), "sensitive: expected match for " .. p)
+    end
+    for _, p in ipairs { "/repo/app.lua", "/repo/package.json" } do
+      check(not sensitive.is(p), "sensitive: unexpected match for " .. p)
+    end
+    check(
+      vim.tbl_contains(sensitive.camouflage_files(), ".envrc"),
+      "sensitive: camouflage_files() missing .envrc"
+    )
+
+    -- Escaping helpers (utils/proc.lua & remote/util.lua)
+    local proc = require "utils.proc"
+    check(proc.vim_sq("a'b") == "a''b", "proc.vim_sq: failed to double single quote")
+    check(proc.applescript_str('a\\b"c') == 'a\\\\b\\"c', "proc.applescript_str: failed to escape")
+    check(
+      proc.gvariant_uri_list { "/tmp/it's.txt" }:find("%27", 1, true) ~= nil,
+      "proc.gvariant_uri_list: failed to encode apostrophe"
+    )
+    local sj = proc.shell_join { "cmd", "it's $(id)" }
+    check(sj:find("cmd", 1, true) ~= nil and sj:find("$(id)", 1, true) ~= nil, "proc.shell_join: unexpected output")
+    local ssh_cmd = require("remote.util").ssh_command({ host = "-oProxyCommand=bad" }, "-N", "true")
+    check(ssh_cmd:find(" -- ", 1, true) ~= nil, "remote.util.ssh_command: missing -- before host")
+
+    -- DevContainer wizard path safety & JSON escaping
+    local wizard = require "devcontainer.wizard"
+    local targets = wizard.targets({ files = { "../escape.txt", "/etc/passwd", ".devcontainer/devcontainer.json" } }, "/proj")
+    check(#targets == 1 and targets[1].to == ".devcontainer/devcontainer.json", "wizard: unsafe target not rejected")
+    local sub = wizard.substitute('{"a":"${templateOption:x}"}', { x = 'hi"\\there' }, true)
+    check(sub == '{"a":"hi\\"\\\\there"}', "wizard: JSON substitution not escaped: " .. sub)
+
+    -- image.nvim disables remote downloads
+    local img_cfg = require "configs.image"
+    check(img_cfg.integrations.markdown.download_remote_images == false, "image: markdown remote download enabled")
+    check(img_cfg.integrations.neorg.download_remote_images == false, "image: neorg remote download enabled")
+
+    -- remote-nvim scopes synced config dirs
+    local rn_cfg = require "configs.remote-nvim"
+    local dirs = rn_cfg.remote.copy_dirs.config.dirs
+    check(
+      type(dirs) == "table"
+        and vim.tbl_contains(dirs, "init.lua")
+        and vim.tbl_contains(dirs, "lazy-lock.json")
+        and vim.tbl_contains(dirs, "lua"),
+      "remote-nvim: copy_dirs.config.dirs not scoped to { init.lua, lazy-lock.json, lua }"
+    )
+  end
+
   -- 8. Plain Vim keys: mappings.lua also loads with the VS Code layer off
   package.loaded.settings.vscode_keys = false
   package.loaded.mappings = nil
