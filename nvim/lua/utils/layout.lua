@@ -159,7 +159,9 @@ function M.dock()
   for i, win in ipairs(side) do
     if i == 1 then
       api.nvim_win_call(win, function()
-        vim.cmd "wincmd H"
+        -- (at its width: a bare H takes half the screen, and shrinking it back
+        -- gives the columns to the rightmost split, the agent)
+        vim.cmd(width .. "wincmd H")
       end)
     else
       api.nvim_win_set_config(win, { split = "below", win = side[i - 1] })
@@ -207,23 +209,38 @@ end
 function M.setup()
   local group = api.nvim_create_augroup("EditorArea", { clear = true })
 
-  -- The Explorer / Source Control opening or closing beside dap-ui gave its
-  -- side bar the columns or took them (Neovim's choice, 'winfixwidth' or
-  -- not), so each toggle left dap-ui a different size. Put its sizes back
-  -- instead, so the editor gives or takes them; other resizes (drags) are
-  -- dap-ui's new sizes.
-  local sidebars = 0
+  -- The Explorer / Source Control opening, closing or resized gave dap-ui's
+  -- side bar and the 'winfixwidth' splits (the agent) columns or took them
+  -- (Neovim's choice, 'winfixwidth' or not), so each toggle left them a
+  -- different size. Put their sizes back instead, so the editor gives or takes
+  -- them; other resizes (drags) are their new sizes.
+  local sidebars = ""
   api.nvim_create_autocmd("WinResized", {
     group = group,
     callback = function()
-      local count = #vim.tbl_filter(require("utils.git_sidebar").is_sidebar_win, splits())
-      local toggled = count ~= sidebars
-      sidebars = count
+      local wins, now = splits(), ""
+      for _, win in ipairs(wins) do
+        if require("utils.git_sidebar").is_sidebar_win(win) then
+          now = ("%s %d:%d"):format(now, win, api.nvim_win_get_width(win))
+        end
+      end
+      local changed = now ~= sidebars
+      sidebars = now
       for _, layout in ipairs(dap_layouts()) do
-        if toggled then
+        if changed then
           layout:resize()
         else
           layout:update_sizes()
+        end
+      end
+      for _, win in ipairs(wins) do
+        if vim.wo[win].winfixwidth and not is_side(win) then
+          local width = changed and vim.w[win].fixed_width
+          if width then
+            api.nvim_win_resize(win, width, -1)
+          else
+            vim.w[win].fixed_width = api.nvim_win_get_width(win)
+          end
         end
       end
     end,
